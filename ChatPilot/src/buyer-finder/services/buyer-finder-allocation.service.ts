@@ -13,7 +13,10 @@ export class BuyerFinderAllocationService {
   async allocate(candidateId: number): Promise<number> {
     const result = await this.prisma.$transaction(
       async tx => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${candidateId})`
+        await tx.$queryRaw`
+          SELECT 1 AS locked
+          FROM (SELECT pg_advisory_xact_lock(${candidateId})) AS acquired
+        `
 
         const candidate = await tx.buyer_finder_candidates.findUnique({
           where: { id: candidateId },

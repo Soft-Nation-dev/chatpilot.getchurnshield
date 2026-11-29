@@ -17,7 +17,7 @@ describe('BuyerFinderAllocationService', () => {
       },
     }
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ pg_advisory_xact_lock: '' }]),
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: 1 }]),
       buyer_finder_candidates: {
         findUnique: jest.fn().mockResolvedValue(candidate),
       },
