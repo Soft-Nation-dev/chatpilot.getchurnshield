@@ -217,6 +217,15 @@ export function BuyerFinderDiscoveryPanel() {
   const lastRun = status?.recent_runs[0]
   const lastFailure = status?.recent_runs.find(run => run.status === 'failed')
   const sourceFailure = status?.sources.accounts.find(account => account.error)
+  const runMetric = (key: string) => {
+    const value = lastRun?.summary?.[key]
+    return typeof value === 'number' ? value : null
+  }
+  const postsChecked = runMetric('posts')
+  const commentsQueued = runMetric('queued')
+  const backfilledAccounts = runMetric('backfilledAccounts')
+  const revisitedPosts = runMetric('revisitedPosts')
+  const immediateQueueCount = (status?.queue.active || 0) + (status?.queue.waiting || 0)
   const formatTime = (value: string | null | undefined) =>
     value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Not run yet'
 
@@ -290,12 +299,19 @@ export function BuyerFinderDiscoveryPanel() {
                 Latest run:{' '}
                 {lastRun ? `${lastRun.status} · attempt ${lastRun.attempt}/${lastRun.max_attempts}` : 'not started'}
               </span>
-              {status?.queue.active || status?.queue.waiting || status?.queue.delayed ? (
-                <span>
-                  {(status.queue.active || 0) + (status.queue.waiting || 0) + (status.queue.delayed || 0)} queued or
-                  running
-                </span>
-              ) : null}
+              {immediateQueueCount ? <span>{immediateQueueCount} queued or running</span> : null}
+            </div>
+            {lastRun?.kind === 'scan-posts-and-comments' && postsChecked !== null ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
+                <span>{postsChecked} posts checked</span>
+                <span>{commentsQueued || 0} new comments queued</span>
+                {revisitedPosts ? <span>{revisitedPosts} active posts revisited</span> : null}
+                {backfilledAccounts ? <span>{backfilledAccounts} account backfilled</span> : null}
+              </div>
+            ) : null}
+            <div className="text-[11px] text-slate-400">
+              First scan: up to 100 posts from 90 days. Later scans: up to 25 new posts; active posts are monitored for
+              seven days.
             </div>
             {(sourceFailure || lastFailure) && (
               <div className="flex items-start gap-2 text-amber-700">

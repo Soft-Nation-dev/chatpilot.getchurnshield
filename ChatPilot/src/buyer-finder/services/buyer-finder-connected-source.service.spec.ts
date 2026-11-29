@@ -81,14 +81,56 @@ describe('BuyerFinderConnectedSourceService', () => {
         external_id: 'page-1',
         social_account_id: 31,
       },
-      48,
+      { since: new Date('2026-08-01T00:00:00.000Z'), limit: 100 },
     )
 
-    expect(rows).toHaveLength(1)
+    expect(rows.succeeded).toBe(true)
+    expect(rows.rows).toHaveLength(1)
     expect(setupValue.socialAccounts.token).toHaveBeenCalledWith(socialRow)
     expect(setupValue.graph.get).toHaveBeenCalledWith(
       'page-1/published_posts',
-      expect.objectContaining({ access_token: 'page-token', limit: 10 }),
+      expect.objectContaining({
+        access_token: 'page-token',
+        limit: 100,
+        since: 1785542400,
+      }),
+    )
+  })
+
+  it('paginates owned posts up to the requested safety limit', async () => {
+    const setupValue = setup()
+    setupValue.graph.get
+      .mockResolvedValueOnce({
+        success: true,
+        error: null,
+        isAuthError: false,
+        data: {
+          data: [{ id: 'post-1' }],
+          paging: { cursors: { after: 'next-page' } },
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        error: null,
+        isAuthError: false,
+        data: { data: [{ id: 'post-2' }] },
+      })
+
+    const result = await setupValue.service.fetchPosts(
+      {
+        id: 44,
+        platform: 'facebook',
+        external_id: 'page-1',
+        social_account_id: 31,
+      },
+      { since: new Date('2026-08-01T00:00:00.000Z'), limit: 2 },
+    )
+
+    expect(result.rows.map(row => row.id)).toEqual(['post-1', 'post-2'])
+    expect(setupValue.graph.get).toHaveBeenNthCalledWith(
+      2,
+      'page-1/published_posts',
+      expect.objectContaining({ after: 'next-page', limit: 1 }),
     )
   })
 })

@@ -8,6 +8,16 @@ type CompanySetting = {
   target_states: string[]
 }
 
+export type BuyerFinderPostFetchOptions = {
+  since: Date
+  limit: number
+}
+
+export type BuyerFinderPostFetchResult = {
+  rows: any[]
+  succeeded: boolean
+}
+
 @Injectable()
 export class BuyerFinderConnectedSourceService {
   private readonly logger = new Logger(BuyerFinderConnectedSourceService.name)
@@ -134,12 +144,15 @@ export class BuyerFinderConnectedSourceService {
     }
   }
 
-  async fetchPosts(account: any, maxAgeHours: number) {
+  async fetchPosts(
+    account: any,
+    options: BuyerFinderPostFetchOptions,
+  ): Promise<BuyerFinderPostFetchResult> {
     const social = await this.socialAccount(account)
-    if (!social) return []
+    if (!social) return { rows: [], succeeded: false }
     const token = this.token(social, account.id)
-    if (!token) return []
-    const since = Math.floor((Date.now() - maxAgeHours * 3_600_000) / 1000)
+    if (!token) return { rows: [], succeeded: false }
+    const since = Math.floor(options.since.getTime() / 1000)
     const isInstagram = account.platform === 'instagram'
     const objectId = isInstagram
       ? social.ig_user_id || social.external_id
@@ -151,12 +164,18 @@ export class BuyerFinderConnectedSourceService {
       ? 'id,caption,permalink,timestamp,comments_count'
       : 'id,message,permalink_url,created_time,comments.limit(1).summary(true)'
 
-    return this.getRows(account, social, path, {
-      fields,
-      since,
-      limit: this.limit('BUYER_FINDER_MAX_POSTS_PER_ACCOUNT', 10),
-      access_token: token,
-    })
+    return this.getRows(
+      account,
+      social,
+      path,
+      {
+        fields,
+        since,
+        limit: Math.min(options.limit, 100),
+        access_token: token,
+      },
+      options.limit,
+    )
   }
 
   async fetchComments(account: any, postExternalId: string) {
@@ -169,11 +188,19 @@ export class BuyerFinderConnectedSourceService {
       ? 'id,text,timestamp,username,from{id,username}'
       : 'id,message,created_time,from{id,name},permalink_url'
 
-    return this.getRows(account, social, `${postExternalId}/comments`, {
-      fields,
-      limit: this.limit('BUYER_FINDER_MAX_COMMENTS_PER_POST', 50),
-      access_token: token,
-    })
+    const limit = this.limit('BUYER_FINDER_MAX_COMMENTS_PER_POST', 50)
+    const result = await this.getRows(
+      account,
+      social,
+      `${postExternalId}/comments`,
+      {
+        fields,
+        limit: Math.min(limit, 100),
+        access_token: token,
+      },
+      limit,
+    )
+    return result.rows
   }
 
   private async getRows(
@@ -181,21 +208,43 @@ export class BuyerFinderConnectedSourceService {
     social: any,
     path: string,
     params: Record<string, any>,
-  ) {
-    const result = await this.graph.get(path, params)
-    if (!result.success) {
-      const reason = result.error || 'Meta Graph API request failed'
-      await Promise.all([
-        this.prisma.buyer_finder_accounts.update({
-          where: { id: account.id },
-          data: { status: result.isAuthError ? 'token_error' : 'api_error' },
-        }),
-        this.socialAccounts.recordError(social.id, `Buyer Finder: ${reason}`),
-      ])
-      this.logger.warn(
-        `Buyer Finder could not read ${account.platform} account ${account.id}: ${reason}`,
-      )
-      return []
+    maxRows = Number(params.limit) || 25,
+  ): Promise<BuyerFinderPostFetchResult> {
+    const rows: any[] = []
+    let after: string | null = null
+
+    while (rows.length < maxRows) {
+      const result = await this.graph.get(path, {
+        ...params,
+        limit: Math.min(Number(params.limit) || 25, maxRows - rows.length),
+        ...(after ? { after } : {}),
+      })
+      if (!result.success) {
+        const reason = result.error || 'Meta Graph API request failed'
+        const status = result.isAuthError
+          ? 'token_error'
+          : this.isRateLimitError(reason)
+            ? 'rate_limited'
+            : 'api_error'
+        await Promise.all([
+          this.prisma.buyer_finder_accounts.update({
+            where: { id: account.id },
+            data: { status },
+          }),
+          this.socialAccounts.recordError(social.id, `Buyer Finder: ${reason}`),
+        ])
+        this.logger.warn(
+          `Buyer Finder could not read ${account.platform} account ${account.id}: ${reason}`,
+        )
+        return { rows, succeeded: false }
+      }
+
+      const page = Array.isArray(result.data?.data) ? result.data.data : []
+      rows.push(...page.slice(0, maxRows - rows.length))
+      const nextAfter = result.data?.paging?.cursors?.after
+      if (!page.length || !nextAfter || nextAfter === after) break
+      after = String(nextAfter)
+      await this.wait(100)
     }
 
     await Promise.all([
@@ -205,7 +254,7 @@ export class BuyerFinderConnectedSourceService {
       }),
       this.socialAccounts.clearError(social.id),
     ])
-    return Array.isArray(result.data?.data) ? result.data.data : []
+    return { rows, succeeded: true }
   }
 
   private async socialAccount(account: any) {
@@ -251,5 +300,13 @@ export class BuyerFinderConnectedSourceService {
   private limit(key: string, fallback: number) {
     const value = Number(process.env[key])
     return Number.isFinite(value) && value > 0 ? value : fallback
+  }
+
+  private isRateLimitError(reason: string) {
+    return /"code"\s*:\s*(4|17|32|613)\b/.test(reason)
+  }
+
+  private wait(milliseconds: number) {
+    return new Promise(resolve => setTimeout(resolve, milliseconds))
   }
 }

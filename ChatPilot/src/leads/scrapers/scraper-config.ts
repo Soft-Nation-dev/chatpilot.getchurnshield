@@ -55,10 +55,6 @@ export const scraperConfig = {
       'BUYER_FINDER_MAX_ACCOUNTS_PER_STATE',
       15,
     ),
-    buyerFinderMaxPostsPerAccount: num(
-      'BUYER_FINDER_MAX_POSTS_PER_ACCOUNT',
-      10,
-    ),
     buyerFinderMaxCommentsPerPost: num(
       'BUYER_FINDER_MAX_COMMENTS_PER_POST',
       50,

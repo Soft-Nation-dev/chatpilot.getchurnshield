@@ -12,6 +12,20 @@ import { BuyerFinderConnectedSourceService } from './buyer-finder-connected-sour
 
 type JsonRow = Record<string, any>
 
+type PostFetchPlan = {
+  backfill: boolean
+  since: Date
+  limit: number
+}
+
+type PostFetchResult = {
+  rows: JsonRow[]
+  succeeded: boolean
+}
+
+const HOUR_MS = 3_600_000
+const DAY_MS = 24 * HOUR_MS
+
 @Injectable()
 export class BuyerFinderIngestionService {
   private readonly logger = new Logger(BuyerFinderIngestionService.name)
@@ -106,6 +120,8 @@ export class BuyerFinderIngestionService {
     accounts: number
     posts: number
     commentIds: number[]
+    backfilledAccounts: number
+    revisitedPosts: number
   }> {
     const settings = await this.prisma.buyer_finder_settings.findMany({
       where: { enabled: true },
@@ -113,28 +129,45 @@ export class BuyerFinderIngestionService {
         id: true,
         company_id: true,
         target_states: true,
-        post_max_age_hours: true,
         min_post_comments: true,
       },
     })
-    if (!settings.length) return { accounts: 0, posts: 0, commentIds: [] }
+    if (!settings.length) {
+      return {
+        accounts: 0,
+        posts: 0,
+        commentIds: [],
+        backfilledAccounts: 0,
+        revisitedPosts: 0,
+      }
+    }
     const connected = await this.connectedSource.sync(settings)
     const fallbackCompanyIds = settings
       .filter(setting => !connected.companyIds.has(setting.company_id))
       .map(setting => setting.company_id)
     const states = [...new Set(settings.flatMap(row => row.target_states))]
-    const maxAgeHours = Math.min(...settings.map(row => row.post_max_age_hours))
-    const minComments = Math.min(...settings.map(row => row.min_post_comments))
+    const settingsByCompany = new Map(
+      settings.map(setting => [setting.company_id, setting]),
+    )
+    const fallbackMinComments = Math.min(
+      ...settings.map(row => row.min_post_comments),
+    )
     const accounts = await this.prisma.buyer_finder_accounts.findMany({
       where: {
-        status: 'active',
         OR: [
           {
             source: 'connected_social',
             company_id: { in: settings.map(setting => setting.company_id) },
+            status: { in: ['active', 'api_error', 'rate_limited'] },
           },
           ...(buyerFinderPublicDiscoveryEnabled() && fallbackCompanyIds.length
-            ? [{ source: 'public', states: { hasSome: states } }]
+            ? [
+                {
+                  source: 'public',
+                  states: { hasSome: states },
+                  status: 'active',
+                },
+              ]
             : []),
         ],
       },
@@ -142,15 +175,28 @@ export class BuyerFinderIngestionService {
     })
     const commentIds: number[] = []
     let posts = 0
+    let backfilledAccounts = 0
+    let revisitedPosts = 0
+    const now = new Date()
     for (const account of accounts) {
-      const postRows = await this.fetchPosts(account, maxAgeHours)
-      for (const item of postRows) {
+      const plan = this.postFetchPlan(account, now)
+      const fetched = await this.fetchPosts(account, plan)
+      const minComments = account.company_id
+        ? settingsByCompany.get(account.company_id)?.min_post_comments ||
+          fallbackMinComments
+        : fallbackMinComments
+      const commentTargets = new Map<
+        number,
+        { post: any; rawExternalId: string }
+      >()
+
+      for (const item of fetched.rows) {
         const normalized = this.normalizePost(
           item,
           account.platform,
-          maxAgeHours,
+          plan.since,
         )
-        if (!normalized || normalized.commentCount < minComments) continue
+        if (!normalized) continue
         const post = await this.prisma.buyer_finder_posts.upsert({
           where: {
             platform_external_id: {
@@ -180,12 +226,45 @@ export class BuyerFinderIngestionService {
           },
         })
         posts += 1
+        if (normalized.commentCount >= minComments) {
+          commentTargets.set(post.id, {
+            post,
+            rawExternalId: normalized.rawExternalId,
+          })
+        }
+      }
+
+      const revisitBefore = new Date(
+        now.getTime() -
+          this.hours('BUYER_FINDER_COMMENT_RESCAN_HOURS', 2) * HOUR_MS,
+      )
+      const activePosts = await this.prisma.buyer_finder_posts.findMany({
+        where: {
+          account_id: account.id,
+          eligible_until: { gte: now },
+          OR: [
+            { last_comments_scan_at: null },
+            { last_comments_scan_at: { lte: revisitBefore } },
+          ],
+        },
+        orderBy: [{ last_comments_scan_at: 'asc' }, { published_at: 'desc' }],
+        take: this.limit('BUYER_FINDER_ACTIVE_POST_RESCAN_LIMIT', 25),
+      })
+      for (const post of activePosts) {
+        if (commentTargets.has(post.id)) continue
+        const rawExternalId = this.rawPostExternalId(post)
+        if (!rawExternalId) continue
+        commentTargets.set(post.id, { post, rawExternalId })
+        revisitedPosts += 1
+      }
+
+      for (const { post, rawExternalId } of commentTargets.values()) {
         if (post.context_status !== 'ready') {
           await this.enrichPostContext(post.id)
         }
         const comments = await this.fetchComments(account, {
           url: post.post_url,
-          externalId: normalized.rawExternalId,
+          externalId: rawExternalId,
         })
         for (const raw of comments) {
           const value = this.normalizeComment(raw, account.platform)
@@ -230,10 +309,16 @@ export class BuyerFinderIngestionService {
           data: { last_comments_scan_at: new Date() },
         })
       }
-      await this.prisma.buyer_finder_accounts.update({
-        where: { id: account.id },
-        data: { last_scanned_at: new Date() },
-      })
+      if (fetched.succeeded) {
+        await this.prisma.buyer_finder_accounts.update({
+          where: { id: account.id },
+          data: {
+            last_scanned_at: now,
+            ...(plan.backfill ? { backfill_completed_at: now } : {}),
+          },
+        })
+        if (plan.backfill) backfilledAccounts += 1
+      }
     }
     await this.prisma.buyer_finder_settings.updateMany({
       where: { id: { in: settings.map(row => row.id) } },
@@ -243,6 +328,8 @@ export class BuyerFinderIngestionService {
       accounts: accounts.length,
       posts,
       commentIds: [...new Set(commentIds)],
+      backfilledAccounts,
+      revisitedPosts,
     }
   }
 
@@ -379,25 +466,58 @@ export class BuyerFinderIngestionService {
     })
   }
 
-  private fetchPosts(account: any, maxAgeHours: number) {
-    if (account.source === 'connected_social') {
-      return this.connectedSource.fetchPosts(account, maxAgeHours)
+  private postFetchPlan(account: any, now: Date): PostFetchPlan {
+    const backfill = !account.backfill_completed_at
+    if (backfill) {
+      return {
+        backfill: true,
+        since: new Date(
+          now.getTime() - this.days('BUYER_FINDER_BACKFILL_DAYS', 90) * DAY_MS,
+        ),
+        limit: this.limit('BUYER_FINDER_BACKFILL_POST_LIMIT', 100),
+      }
     }
-    if (account.platform === 'instagram') {
-      return runActor<JsonRow>(scraperConfig.apify.instagramActor, {
-        directUrls: [account.profile_url],
-        resultsType: 'posts',
-        resultsLimit: scraperConfig.apify.buyerFinderMaxPostsPerAccount,
-        onlyPostsNewerThan: `${maxAgeHours} hours`,
-        skipPinnedPosts: true,
+
+    const overlapHours = this.hours('BUYER_FINDER_SCAN_OVERLAP_HOURS', 2)
+    const lastScan = account.last_scanned_at || now
+    return {
+      backfill: false,
+      since: new Date(lastScan.getTime() - overlapHours * HOUR_MS),
+      limit: this.limit('BUYER_FINDER_INCREMENTAL_POST_LIMIT', 25),
+    }
+  }
+
+  private async fetchPosts(
+    account: any,
+    plan: PostFetchPlan,
+  ): Promise<PostFetchResult> {
+    if (account.source === 'connected_social') {
+      return this.connectedSource.fetchPosts(account, {
+        since: plan.since,
+        limit: plan.limit,
       })
     }
-    return runActor<JsonRow>(scraperConfig.apify.postsActor, {
+    const ageHours = Math.max(
+      1,
+      Math.ceil((Date.now() - plan.since.getTime()) / HOUR_MS),
+    )
+    if (account.platform === 'instagram') {
+      const rows = await runActor<JsonRow>(scraperConfig.apify.instagramActor, {
+        directUrls: [account.profile_url],
+        resultsType: 'posts',
+        resultsLimit: plan.limit,
+        onlyPostsNewerThan: `${ageHours} hours`,
+        skipPinnedPosts: true,
+      })
+      return { rows, succeeded: true }
+    }
+    const rows = await runActor<JsonRow>(scraperConfig.apify.postsActor, {
       startUrls: [{ url: account.profile_url }],
-      resultsLimit: scraperConfig.apify.buyerFinderMaxPostsPerAccount,
-      maxPosts: scraperConfig.apify.buyerFinderMaxPostsPerAccount,
-      onlyPostsNewerThan: `${maxAgeHours} hours`,
+      resultsLimit: plan.limit,
+      maxPosts: plan.limit,
+      onlyPostsNewerThan: `${ageHours} hours`,
     })
+    return { rows, succeeded: true }
   }
 
   private fetchComments(
@@ -423,7 +543,7 @@ export class BuyerFinderIngestionService {
     })
   }
 
-  private normalizePost(row: JsonRow, platform: string, maxAgeHours: number) {
+  private normalizePost(row: JsonRow, platform: string, since: Date) {
     const url = this.string(
       row.url,
       row.postUrl,
@@ -441,10 +561,7 @@ export class BuyerFinderIngestionService {
       row.createdAt,
       row.created_time,
     )
-    if (
-      publishedAt &&
-      publishedAt.getTime() < Date.now() - maxAgeHours * 3_600_000
-    ) {
+    if (publishedAt && publishedAt.getTime() < since.getTime()) {
       return null
     }
     return {
@@ -461,9 +578,25 @@ export class BuyerFinderIngestionService {
         row.comments?.length,
       ),
       eligibleUntil: publishedAt
-        ? new Date(publishedAt.getTime() + maxAgeHours * 3_600_000)
-        : new Date(Date.now() + maxAgeHours * 3_600_000),
+        ? new Date(
+            publishedAt.getTime() +
+              this.days('BUYER_FINDER_COMMENT_MONITOR_DAYS', 7) * DAY_MS,
+          )
+        : new Date(
+            Date.now() +
+              this.days('BUYER_FINDER_COMMENT_MONITOR_DAYS', 7) * DAY_MS,
+          ),
     }
+  }
+
+  private rawPostExternalId(post: any) {
+    const raw = (post.raw_payload || {}) as JsonRow
+    return (
+      this.string(raw.id, raw.postId, raw.shortCode) ||
+      (String(post.external_id || '').startsWith(`${post.platform}-`)
+        ? String(post.external_id).slice(String(post.platform).length + 1)
+        : this.string(post.external_id))
+    )
   }
 
   private normalizeComment(row: JsonRow, platform: string) {
@@ -573,5 +706,19 @@ export class BuyerFinderIngestionService {
       if (!Number.isNaN(parsed.getTime())) return parsed
     }
     return null
+  }
+
+  private limit(key: string, fallback: number) {
+    const value = Number(process.env[key])
+    return Number.isInteger(value) && value > 0 ? value : fallback
+  }
+
+  private hours(key: string, fallback: number) {
+    const value = Number(process.env[key])
+    return Number.isFinite(value) && value > 0 ? value : fallback
+  }
+
+  private days(key: string, fallback: number) {
+    return this.hours(key, fallback)
   }
 }

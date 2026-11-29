@@ -336,29 +336,31 @@ model buyer_finder_settings {
 }
 
 model buyer_finder_accounts {
-  id                Int                  @id @default(autoincrement())
-  company_id        Int?
-  social_account_id Int?                 @unique
-  platform          String               @db.VarChar(20)
-  external_id       String               @db.VarChar(180)
-  profile_url       String
-  display_name      String?
-  handle            String?              @db.VarChar(180)
-  states            String[]
-  follower_count    Int                  @default(0)
-  account_type      String?              @db.VarChar(30)
-  source            String               @default("public") @db.VarChar(24)
-  status            String               @default("active") @db.VarChar(20)
-  last_scanned_at   DateTime?            @db.Timestamptz(6)
-  discovered_at     DateTime             @default(now()) @db.Timestamptz(6)
-  updated_at        DateTime             @updatedAt @db.Timestamptz(6)
-  company           companies?           @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  social_account    social_accounts?     @relation(fields: [social_account_id], references: [id], onDelete: Cascade)
-  posts             buyer_finder_posts[]
+  id                    Int                  @id @default(autoincrement())
+  company_id            Int?
+  social_account_id     Int?                 @unique
+  platform              String               @db.VarChar(20)
+  external_id           String               @db.VarChar(180)
+  profile_url           String
+  display_name          String?
+  handle                String?              @db.VarChar(180)
+  states                String[]
+  follower_count        Int                  @default(0)
+  account_type          String?              @db.VarChar(30)
+  source                String               @default("public") @db.VarChar(24)
+  status                String               @default("active") @db.VarChar(20)
+  backfill_completed_at DateTime?            @db.Timestamptz(6)
+  last_scanned_at       DateTime?            @db.Timestamptz(6)
+  discovered_at         DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime             @updatedAt @db.Timestamptz(6)
+  company               companies?           @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  social_account        social_accounts?     @relation(fields: [social_account_id], references: [id], onDelete: Cascade)
+  posts                 buyer_finder_posts[]
 
   @@unique([platform, external_id])
   @@index([company_id, source, status])
   @@index([platform, status])
+  @@index([backfill_completed_at, last_scanned_at])
 }
 
 model buyer_finder_posts {

@@ -39,9 +39,15 @@ server even if a client submits a different value.
   persist each attempt for the dashboard status panel.
 
 Connected sources are read through the Meta Graph API using the company's Page
-token. Owned-source candidates are allocated only to that company. Posts older
-than the configured window and posts below the minimum comment threshold are
-ignored before comment ingestion.
+token. Owned-source candidates are allocated only to that company. Each account
+gets one paginated backfill of up to 100 posts from the previous 90 days. Later
+scans fetch up to 25 posts since the prior successful scan, with a small overlap
+to prevent timing gaps. Recent posts stay eligible for comment checks for seven
+days. Posts, comments, and candidates are deduplicated in PostgreSQL.
+
+Transient Meta/API and rate-limit failures do not complete the backfill. The
+source remains retryable on a later scheduled run, while invalid/expired tokens
+remain blocked until the account is reconnected.
 
 ## AI routing
 
@@ -73,7 +79,9 @@ are stored as auditable feedback events.
 Recommended pilot limits:
 
 - 15 monitored accounts per state
-- 10 recent posts per account
+- 100 posts for the one-time 90-day backfill
+- 25 posts per incremental scan
+- revisit active posts for seven days
 - 50 comments per eligible post
 - one allocated company per candidate
 - 25 user-initiated outreach actions per day
@@ -86,7 +94,13 @@ BUYER_FINDER_ENABLED=false
 APIFY_TOKEN=
 APIFY_FB_COMMENTS_ACTOR=apify/facebook-comments-scraper
 BUYER_FINDER_MAX_ACCOUNTS_PER_STATE=15
-BUYER_FINDER_MAX_POSTS_PER_ACCOUNT=10
+BUYER_FINDER_BACKFILL_DAYS=90
+BUYER_FINDER_BACKFILL_POST_LIMIT=100
+BUYER_FINDER_INCREMENTAL_POST_LIMIT=25
+BUYER_FINDER_SCAN_OVERLAP_HOURS=2
+BUYER_FINDER_COMMENT_MONITOR_DAYS=7
+BUYER_FINDER_COMMENT_RESCAN_HOURS=2
+BUYER_FINDER_ACTIVE_POST_RESCAN_LIMIT=25
 BUYER_FINDER_MAX_COMMENTS_PER_POST=50
 ```
 
