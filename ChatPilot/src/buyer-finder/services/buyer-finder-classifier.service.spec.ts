@@ -69,4 +69,28 @@ describe('BuyerFinderClassifierService', () => {
     expect(result?.intent_score).toBe(8)
     expect(setup.allocation.allocate).toHaveBeenCalledWith(22)
   })
+
+  it('does not let a model downgrade an obvious property enquiry', async () => {
+    const generate = jest.fn().mockResolvedValue({
+      provider: 'cloudflare',
+      text: JSON.stringify({
+        is_high_intent: false,
+        intent_score: 1,
+        reason: 'Low intent',
+        dm_script: '',
+        whatsapp_script: '',
+      }),
+    })
+    const setup = serviceFor(
+      comment('I am interested in this property, how much is it?'),
+      generate,
+    )
+
+    const result = await setup.service.classify(11)
+
+    expect(result?.is_high_intent).toBe(true)
+    expect(result?.intent_score).toBe(8)
+    expect(result?.classifier).toBe('rule')
+    expect(setup.allocation.allocate).toHaveBeenCalledWith(22)
+  })
 })

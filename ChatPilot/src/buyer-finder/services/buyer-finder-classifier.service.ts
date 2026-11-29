@@ -134,6 +134,12 @@ Public phone found: ${hasPhone ? 'yes' : 'no'}`,
       })
       const parsed = this.parse(result.text)
       if (!parsed) return fallback
+      if (obviousIntent && !parsed.is_high_intent) {
+        this.logger.warn(
+          `Buyer Finder model attempted to downgrade clear intent for comment ${comment.id}; rule guardrail retained it`,
+        )
+        return fallback
+      }
       return { ...parsed, classifier: result.provider }
     } catch {
       this.logger.warn(
