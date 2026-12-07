@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { AuthService } from './auth.service'
 
 describe('AuthService profile data', () => {
@@ -35,3 +36,115 @@ describe('AuthService profile data', () => {
     expect(query.select.company.select).not.toHaveProperty('session_id')
   })
 })
+
+describe('AuthService refresh-token rotation', () => {
+  const refreshToken = 'old-refresh-token'
+  const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex')
+  const activeUser = (storedHash: string | null) => ({
+    id: 8,
+    phone: '2348012345678',
+    company_id: 7,
+    role: 'owner',
+    status: 'active',
+    token_version: 3,
+    refresh_token_hash: storedHash,
+    company: {
+      account_status: 'active',
+      subscription_status: 'active',
+      subscription_expires_at: null,
+    },
+  })
+
+  it('rotates a stored refresh token and persists only the next token hash', async () => {
+    const user = activeUser(tokenHash(refreshToken))
+    const prisma = {
+      users: {
+        findUnique: jest.fn().mockResolvedValue(user),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    }
+    const jwt = {
+      verify: jest.fn().mockReturnValue({ sub: 8, tv: 3 }),
+      sign: jest.fn()
+        .mockReturnValueOnce('new-access-token')
+        .mockReturnValueOnce('new-refresh-token'),
+    }
+    const service = new AuthService(prisma as any, jwt as any, {
+      jwtSecret: 'access-secret',
+      jwtRefreshSecret: 'refresh-secret',
+    } as any, {} as any, {} as any)
+
+    await expect(service.refresh(refreshToken)).resolves.toEqual({
+      access_token: 'new-access-token',
+      refresh_token: 'new-refresh-token',
+    })
+    expect(prisma.users.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 8,
+        status: 'active',
+        token_version: 3,
+        refresh_token_hash: tokenHash(refreshToken),
+      },
+      data: { refresh_token_hash: tokenHash('new-refresh-token') },
+    })
+  })
+
+  it('revokes the token family when an already-rotated refresh token is replayed', async () => {
+    const prisma = {
+      users: {
+        findUnique: jest.fn().mockResolvedValue(activeUser(tokenHash('current-refresh-token'))),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    }
+    const jwt = {
+      verify: jest.fn().mockReturnValue({ sub: 8, tv: 3 }),
+      sign: jest.fn()
+        .mockReturnValueOnce('unused-access-token')
+        .mockReturnValueOnce('unused-refresh-token'),
+    }
+    const service = new AuthService(prisma as any, jwt as any, {
+      jwtSecret: 'access-secret',
+      jwtRefreshSecret: 'refresh-secret',
+    } as any, {} as any, {} as any)
+
+    await expect(service.refresh(refreshToken)).rejects.toThrow('Invalid refresh token')
+    expect(prisma.users.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 8,
+        token_version: 3,
+        refresh_token_hash: tokenHash('current-refresh-token'),
+      },
+      data: {
+        token_version: { increment: 1 },
+        refresh_token_hash: null,
+        revoked_at: expect.any(Date),
+      },
+    })
+  })
+
+  it('upgrades a legacy refresh token without a stored hash exactly once', async () => {
+    const prisma = {
+      users: {
+        findUnique: jest.fn().mockResolvedValue(activeUser(null)),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    }
+    const jwt = {
+      verify: jest.fn().mockReturnValue({ sub: 8, tv: 3 }),
+      sign: jest.fn()
+        .mockReturnValueOnce('new-access-token')
+        .mockReturnValueOnce('new-refresh-token'),
+    }
+    const service = new AuthService(prisma as any, jwt as any, {
+      jwtSecret: 'access-secret',
+      jwtRefreshSecret: 'refresh-secret',
+    } as any, {} as any, {} as any)
+
+    await service.refresh(refreshToken)
+    expect(prisma.users.updateMany).toHaveBeenCalledWith({
+      where: { id: 8, status: 'active', token_version: 3, refresh_token_hash: null },
+      data: { refresh_token_hash: tokenHash('new-refresh-token') },
+    })
+  })
+})
+
