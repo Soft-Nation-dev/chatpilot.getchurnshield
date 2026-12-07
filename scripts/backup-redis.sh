@@ -22,6 +22,6 @@ redis-cli -u "$REDIS_URL" --rdb "$work"
 test -s "$work"
 age --recipient "$BACKUP_AGE_RECIPIENT" --output "$encrypted_tmp" "$work"
 mv "$encrypted_tmp" "$target"
-sha256sum "$target" > "$target.sha256"
+(cd "$BACKUP_DIR" && sha256sum "$(basename "$target")" > "$(basename "$target").sha256")
 chmod 600 "$target" "$target.sha256"
 printf 'Encrypted Redis backup created: %s\n' "$target"
