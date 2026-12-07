@@ -196,9 +196,9 @@ export class SessionManager implements OnModuleDestroy {
         }
       });
 
-      sock.ev.on('connection.update', (update) => {
+      sock.ev.on('connection.update', async (update) => {
         try {
-          this.handleConnectionUpdate(id, update, sock);
+          await this.handleConnectionUpdate(id, update, sock);
         } catch (error: any) {
           this.logger.error(
             `[${id}] Error in connection update:`,
@@ -255,25 +255,7 @@ export class SessionManager implements OnModuleDestroy {
       });
       if (process.env.ENABLE_MESSAGE_RECEIPT === 'true') {
         sock.ev.on('messages.update', async (messageUpdates) => {
-          const status: Record<number, string> = {
-            2: 'sent',
-            3: 'delivered',
-            4: 'read',
-            5: 'read',
-          };
-          for (const { key, update } of messageUpdates) {
-            const messageId = key?.id;
-            const receipt = update?.status;
-            if (!messageId || key.fromMe !== true || !receipt || receipt <= 2 || !status[receipt]) continue;
-            const body = {
-              id: messageId,
-              hasStatus: true,
-              status: status[receipt],
-              at: new Date(),
-              fromMe: true,
-            };
-            await this.sendUpdateMessageHookWithRetry(body);
-          }
+          await this.handleDeliveryReceipts(messageUpdates);
         });
       }
       const session: Session = {
@@ -299,11 +281,34 @@ export class SessionManager implements OnModuleDestroy {
     }
   }
 
+  private async handleDeliveryReceipts(messageUpdates: any[]) {
+    const status: Record<number, string> = {
+      2: 'sent',
+      3: 'delivered',
+      4: 'read',
+      5: 'read',
+    };
+    for (const { key, update } of messageUpdates) {
+      const messageId = key?.id;
+      const receipt = update?.status;
+      if (!messageId || key.fromMe !== true || !receipt || receipt <= 2 || !status[receipt]) continue;
+      const body = {
+        id: messageId,
+        hasStatus: true,
+        status: status[receipt],
+        at: new Date(),
+        fromMe: true,
+      };
+      await this.sendUpdateMessageHookWithRetry(body);
+    }
+  }
+
   private async handleConnectionUpdate(id: string, update: any, sock: any) {
     const { connection, lastDisconnect, qr } = update;
 
 
     const session = this.sessions.get(id);
+    if (session && session.sock !== sock) return;
     if (session) {
       session.connectionStatus = connection;
       if (lastDisconnect?.error) {
@@ -474,7 +479,7 @@ export class SessionManager implements OnModuleDestroy {
 
     if (!messages || messages.length === 0) return;
 
-    if (!this.getSession(id)) {
+    if (this.getSession(id) !== sock) {
       this.logger.warn(
         `[${id}] Session no longer active, skipping message processing`,
       );
