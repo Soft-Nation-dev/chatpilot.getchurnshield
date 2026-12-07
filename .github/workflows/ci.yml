@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:15
+        image: postgres:16
         env:
           POSTGRES_PASSWORD: restore_ci
         ports:
@@ -94,7 +94,8 @@ jobs:
           RESTORE_TARGET_ENV: staging
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y age postgresql-client
+          sudo apt-get install -y age postgresql-client-16
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
           export BACKUP_DIR="$RUNNER_TEMP/backups" BACKUP_AGE_IDENTITY="$RUNNER_TEMP/restore-ci.key"
           age-keygen -o "$BACKUP_AGE_IDENTITY"
           export BACKUP_AGE_RECIPIENT="$(age-keygen -y "$BACKUP_AGE_IDENTITY")"
