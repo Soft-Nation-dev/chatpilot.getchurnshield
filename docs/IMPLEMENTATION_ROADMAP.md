@@ -1,0 +1,179 @@
+# ChurnShield Implementation Roadmap
+
+**Working branch:** `cloud-work`  
+**Baseline:** `main` at `079ad456e5e51e1686cdcd048b2d57305e837bc2` (7 December 2026 archive)  
+**Status:** Active — security-first remediation  
+**Rule:** Keep the existing architecture. Improve it incrementally; do not rewrite the platform.
+
+## Working agreement
+
+- All development work goes to `cloud-work`; do not create per-feature branches.
+- Keep changes grouped into reviewable batches and commit them to `cloud-work`.
+- Run the most relevant tests, builds, lint and security checks available for each batch.
+- Do not merge to `main` unless the applicable CI checks pass.
+- A successful merge can trigger production deployment; verify deployment separately.
+- Never expose secret values in source, logs, commits or this roadmap.
+- Do not run production migrations, rotate credentials, delete customer data, reset WhatsApp sessions, deploy manually, or change external services without explicit task-specific approval.
+- Update this file whenever a task changes status, a decision is made, or a batch is committed/validated.
+
+## Confirmed product decisions
+
+1. Cold/unsolicited outreach remains disabled. Do not enable it as part of remediation.
+2. Agents may see customer phone numbers. Preserve this permission in backend authorization; do not make the number visible to roles without permission.
+3. Property documents and source uploads remain private. Marketing assets must be explicitly published before public/social use.
+4. Buyer Finder allocations remain exclusive for now. Revisit the allocation model after the planned Apify scraping/“Ampify” work is implemented.
+5. Paystack is the intended payment provider. Inspect the existing GetChurnShield website repository for its integration when billing work begins. Subscription plans and pricing will be supplied later; do not invent them.
+6. Keep Baileys for now and stabilize it. Revisit the official WhatsApp Business Platform as a future option.
+7. Add an automatic-publishing setting/toggle on the Content page. Default to manual approval until the owner explicitly enables automatic publishing.
+8. Do not rewrite the platform. Retain NestJS, Next.js, PostgreSQL/Prisma, Redis/BullMQ, Cloudflare, Docker and the existing modular service boundaries unless evidence requires a targeted change.
+
+## Priority definitions
+
+- **P0 — Critical:** security, tenant isolation, credential exposure, destructive unauthenticated operations.
+- **P1 — High:** data integrity, messaging reliability, backups/deployment safety, property/media correctness.
+- **P2 — Product:** Buyer Finder, social/content workflows, subscriptions and admin features.
+- **P3 — Engineering:** test depth, maintainability, performance and documentation.
+
+## Batch 0 — Repository and workflow setup
+
+- [x] Receive and extract the repository archive locally.
+- [x] Verify archive baseline SHA against the GitHub `main` ref.
+- [x] Create the shared working branch `cloud-work` from `main`.
+- [ ] Add this roadmap to `cloud-work` and keep it current.
+- [ ] Establish baseline test/build results for ChatPilot, WB and frontend.
+- [ ] Confirm GitHub Actions validation triggers for pull requests from `cloud-work`.
+- [ ] Record any CI/environment blockers without bypassing required checks.
+
+## Batch 1 — Security and tenant isolation (P0)
+
+- [ ] Authenticate WB-to-ChatPilot inbound, status, delivery-update and media-upload webhook requests using a dedicated shared service credential; reject missing/invalid credentials.
+- [ ] Add the corresponding credential to WB configuration and ensure every outbound WB webhook call sends it.
+- [ ] Protect background-task enqueue and stale-job maintenance endpoints; replace destructive GET operations with authenticated POST/administrative operations.
+- [ ] Remove or lock down the unauthenticated database-wide duplicate-contact merge endpoint; provide a safe, authenticated maintenance path only if still needed.
+- [ ] Protect the all-company WhatsApp connection-status synchronization endpoint.
+- [ ] Enforce contact/company ownership in every message, history, automation, asset and Buyer Finder route; use tenant-scoped database queries where practical.
+- [ ] Fix the authenticated send-message route so the selected contact must belong to the requested company.
+- [ ] Audit all controller routes for missing authentication, missing role checks and cross-tenant IDOR.
+- [ ] Remove insecure default Bull Board credentials; fail closed when credentials are missing and compare credentials safely.
+- [ ] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
+- [ ] Apply contact-phone visibility consistently. Agents with the approved permission may see numbers; users without permission must receive redacted values from every API, not only the list endpoint.
+- [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; require explicit publication for marketing assets.
+- [ ] Validate and constrain remote media fetches to prevent SSRF and unsafe redirects.
+- [ ] Add regression tests for unauthorized, cross-company and allowed same-company access.
+
+**Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
+
+## Batch 2 — Authentication and account protection (P0)
+
+- [ ] Generate OTPs with a cryptographically secure random source.
+- [ ] Hash OTPs at rest; enforce expiry, one-time use, resend cooldown and verification attempt limits.
+- [ ] Avoid account enumeration in password-recovery responses.
+- [ ] Increment token/session version after password reset and other security-sensitive events.
+- [ ] Review access/refresh-token lifecycle, cookie flags and browser storage.
+- [ ] Remove hardcoded company assumptions from recovery and account flows.
+- [ ] Separate encryption keys from JWT signing secrets; design versioned key rotation before changing existing encrypted data.
+- [ ] Encrypt sensitive WhatsApp session credentials and Signal state at rest.
+- [ ] Redact tokens, OTPs, phone numbers and customer message content from logs.
+- [ ] Add auth, OTP and session-revocation regression tests.
+
+## Batch 3 — Deployment and disaster recovery (P1)
+
+- [ ] Establish or document a safe staging environment.
+- [ ] Align CI validation and deployment triggers; ensure feature branch pushes do not deploy production.
+- [ ] Require validation before merging to `main`.
+- [ ] Document GitHub/VPS deployment ownership and remove conflicting legacy paths where safe.
+- [ ] Validate required environment variables at startup without printing values.
+- [ ] Define PostgreSQL, Redis and R2 backup/retention policies.
+- [ ] Test restore procedures in a non-production environment.
+- [ ] Document migration-safe rollback and release procedures.
+- [ ] Add API, worker, Redis, database and WhatsApp gateway health checks.
+- [ ] Add disk, memory, CPU, queue-depth and error-rate monitoring.
+
+## Batch 4 — WhatsApp gateway reliability (P1)
+
+- [ ] Remove fake pairing-code fallbacks and avoid logging real pairing codes or QR secrets.
+- [ ] Fix reconnection races, duplicate socket creation and stale socket cleanup.
+- [ ] Preserve valid auth state during temporary network failures.
+- [ ] Flush credentials and close sockets gracefully during shutdown.
+- [ ] Add message idempotency, retry/backoff and accurate delivery-state transitions.
+- [ ] Ensure failed sends are not recorded as successful.
+- [ ] Align supported media types and size limits between WB and ChatPilot.
+- [ ] Verify human takeover and AI reply processing cannot race.
+- [ ] Add gateway lifecycle and delivery regression tests.
+
+## Batch 5 — Property Vault, PDF ingestion and media (P1)
+
+- [ ] Fix PDF text/image extraction context mismatch.
+- [ ] Improve property-to-image association and preserve manual corrections.
+- [ ] Add PDF fixtures for text-based, scanned and mixed documents.
+- [ ] Make ingestion idempotent and expose processing/failure status.
+- [ ] Enforce file type, size, page-count and processing-time limits.
+- [ ] Separate private source documents from explicitly published marketing derivatives.
+- [ ] Define a single source of truth for R2/VPS storage, deletion and lifecycle cleanup.
+- [ ] Add orphaned asset cleanup and property/media integrity checks.
+
+## Batch 6 — AI conversation and automation (P1)
+
+- [ ] Verify workload-specific Cloudflare/Groq/Gemini routing and fallback policies.
+- [ ] Standardize provider errors, timeouts, quota handling and retry behavior.
+- [ ] Prevent duplicate tool execution during provider retries.
+- [ ] Apply customer-output safety/grounding checks to all outbound AI paths.
+- [ ] Protect tools against prompt injection and unauthorized business actions.
+- [ ] Prevent fabricated inventory, pricing, availability and booking confirmations.
+- [ ] Verify conversation memory, state transitions and takeover/resume behavior.
+- [ ] Correct follow-up eligibility, timing, opt-out and delivery reporting.
+- [ ] Enforce per-company AI budgets and record costs consistently.
+- [ ] Add realistic real-estate conversation regression tests.
+
+## Batch 7 — Buyer Finder and legacy Leads (P2)
+
+- [ ] Keep cold/unsolicited outreach disabled.
+- [ ] Keep allocations exclusive pending the future Apify/Ampify scraping design.
+- [ ] Review global pool allocation and prevent cross-company duplicate allocation.
+- [ ] Enforce shadow mode, daily limits and do-not-contact/opt-out rules at the backend.
+- [ ] Improve deduplication, classification, Nigerian location matching and scan recovery.
+- [ ] Verify connected Meta account ownership and tenant boundaries.
+- [ ] Add scan provenance, partial-failure reporting and cost controls.
+- [ ] Revisit allocation and sourcing architecture after Apify/Ampify implementation.
+
+## Batch 8 — Facebook, Instagram and content automation (P2)
+
+- [ ] Verify Meta OAuth ownership, token expiry and reconnection flows.
+- [ ] Persist and deduplicate webhook events before acknowledging them.
+- [ ] Verify platform-specific comment, DM and private-reply eligibility.
+- [ ] Prevent duplicate publishing during retries and recover partial publishing.
+- [ ] Add an owner-controlled automatic-publishing toggle on the Content page.
+- [ ] Default the toggle to OFF; require approval when OFF.
+- [ ] Enforce the setting in backend jobs and API operations, not just the frontend.
+- [ ] Require explicit publication status for marketing assets; keep source property documents private.
+- [ ] Improve timezone-aware scheduling, publishing audit history and attribution.
+
+## Batch 9 — Subscriptions, Paystack and administration (P2)
+
+- [ ] Inspect the existing GetChurnShield website repository for its Paystack integration when this batch begins.
+- [ ] Reuse/port the established verified payment flow rather than inventing a second implementation.
+- [ ] Wait for the owner to provide subscription plans, prices, quotas and entitlements.
+- [ ] Define subscription lifecycle and enforce it across APIs and background jobs.
+- [ ] Verify Paystack webhooks, signatures, idempotency and payment reconciliation.
+- [ ] Strengthen platform admin identity, audit trail and sensitive actions.
+- [ ] Standardize owner/manager/agent permissions and team-member revocation.
+
+## Batch 10 — Tests, performance and technical debt (P3)
+
+- [ ] Establish baseline test coverage and identify untested critical paths.
+- [ ] Add frontend component/integration tests and end-to-end customer journeys.
+- [ ] Add PostgreSQL/Redis integration tests for tenant and queue behavior.
+- [ ] Require lint, type checks, tests and builds in CI.
+- [ ] Add dependency and vulnerability scanning.
+- [ ] Review missing foreign keys, tenant constraints and retention rules.
+- [ ] Consolidate duplicate configuration, provider and storage logic.
+- [ ] Remove misleading placeholders and obsolete code only after confirming no runtime dependency.
+- [ ] Improve pagination, indexing, query plans and queue backpressure.
+- [ ] Load-test before scaling infrastructure or splitting services.
+
+## Batch log
+
+| Date | Batch | Commit / PR | Validation | Outcome |
+|---|---|---|---|---|
+| 2026-12-07 | Repository setup | `cloud-work` | Archive SHA matches `main` | In progress |
+
