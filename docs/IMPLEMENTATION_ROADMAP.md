@@ -100,8 +100,8 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [x] Add an infrastructure CI job for deployment-script syntax and Compose configuration validation; merge remains blocked by the final-only release policy.
 - [ ] Document GitHub/VPS deployment ownership and remove conflicting legacy paths where safe.
 - [x] Add a pre-migration guard for required auth/data/session encryption secrets; validate minimum lengths and distinctness without printing values.
-- [ ] Define PostgreSQL, Redis and R2 backup/retention policies.
-- [ ] Test restore procedures in a non-production environment.
+- [ ] Approve and activate PostgreSQL, Redis and R2 backup/retention policies (encrypted PG/Redis scripts and a proposed schedule are documented; R2 lifecycle remains open).
+- [ ] Provision staging and test restore procedures there (guarded PG restore tooling is committed but not executed).
 - [ ] Test migration-safe rollback and release procedures; atomic release extraction and an application rollback attempt on internal health failures have been implemented, but need failure-injection validation and do not reverse DB migrations.
 - [x] Add Redis, ChatPilot and WhatsApp gateway health checks; PostgreSQL health check already existed.
 - [ ] Add disk, memory, CPU, queue-depth and error-rate monitoring.
@@ -237,3 +237,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 2 login-family hardening | `608ee3c`, `dcc5025` | CI pending | Fresh login now increments token version and replaces the prior refresh-token family atomically, avoiding treating a prior device token as replay of a new login. Current model is one active refresh session per user; multi-device support remains a product decision. |
 
 | 2026-12-07 | Group 4 outbound acknowledgement | `b47a4e0`, `a9ccf5a` | CI pending | Outbound messages are only persisted after gateway acknowledgement; failed/null send responses now throw and are not recorded as successful. Regression tests added. Queue idempotency, delivery receipts and live reconnect checks remain open. |
+
+| 2026-12-07 | Group 3 backup/restore tooling | `773fc59`, `c4dc063`, `13da84e`, `d03cfd6`, `9da25d2`, `30d6ccc`, `3159d30`, `f9dfde3`, `f3e5777`, `de2e2c9`, `7a0fcc5`, `ec00c7a`, `ba8b7ee` | CI pending | Added age-encrypted PostgreSQL/Redis backup scripts, checksum validation, guarded empty-staging PostgreSQL restore and runbook. No production backup or restore executed; staging, R2 and owner-approved retention remain open. |
