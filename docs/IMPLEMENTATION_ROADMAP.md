@@ -85,7 +85,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [x] Return a generic password-recovery response for known and unknown phone numbers.
 - [x] Increment `token_version` atomically with successful password reset.
 - [x] Replace hardcoded OTP sender company ID with `OTP_DELIVERY_COMPANY_ID` configuration (default remains 1 for backward compatibility).
-- [ ] Review refresh-token rotation/replay behavior, cookie flags and browser storage; password-reset token-version revocation is implemented, rotation remains open.
+- [x] Add per-user hashed refresh-token rotation, one-time legacy upgrade and replay-family revocation; clear stored hashes on password reset, admin/session revocation and role/status changes. [ ] Review cookie flags and browser storage.
 - [x] Add versioned data-key support (`enc:v2`) while retaining legacy `enc:v1` decryption with `JWT_SECRET`; configure `DATA_ENCRYPTION_KEY` before release.
 - [x] Encrypt persisted Baileys credentials and Signal keys with AES-256-GCM; require `WHATSAPP_SESSION_ENCRYPTION_KEY` and migrate legacy rows on next state save.
 - [ ] Complete the full log audit; selected pairing-code, phone and session-object logs have been redacted.
@@ -231,3 +231,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 
 | 2026-12-07 | Group 5 extraction status and failure handling | `c4014c0`, `34c4446`, `c7e2202`, `5658a3b`, `62a2db7`, `c0abd5d`, `04b49d2`, `18a41e1` | CI pending | Persist extraction lifecycle, mark unreadable PDFs failed instead of successful zero-result, expose failure in Media Library and reset status during reindex. Durable idempotency, mixed fixtures and cleanup remain open. |
 | 2026-12-07 | Group 8 owner-controlled automatic publishing | `cb788d0`, `d4c900f`, `a2b589e`, `8093edc`, `9013df3`, `eba726f`, `303a68b`, `2a01449`, `dd97d1a` | CI pending | Added OFF-by-default owner-only toggle; scheduled drafts are auto-approved only when enabled. Managers may still edit schedule settings without altering the toggle. Regression test added. |
+
+| 2026-12-07 | Group 2 refresh rotation | `ab4e76d`, `4863826`, `edac6c2`, `d848d16`, `5122b24`, `847959c`, `d9e4166` | CI pending | Added refresh-token digest storage, JTI rotation, replay detection and token-family invalidation, one-time legacy upgrade and hash clearing on revocation/password reset; regression tests added. Cookie/storage review and production rollout remain open. |
