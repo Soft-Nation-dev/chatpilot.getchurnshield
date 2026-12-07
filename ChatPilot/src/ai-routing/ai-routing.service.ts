@@ -21,7 +21,7 @@ import { AiProviderAdapterService } from './ai-provider-adapter.service'
 import { sanitizeCustomerOutput } from './customer-output-guard'
 
 type StickyRoute = { provider: AiProviderName; expiresAt: number }
-type ToolExecution = { name: string; result: unknown; key: string }
+type ToolExecution = { name: string; result: unknown; key?: string }
 
 const STICKY_TTL_MS = 15 * 60 * 1000
 
