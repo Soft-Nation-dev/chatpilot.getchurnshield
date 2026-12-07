@@ -484,22 +484,28 @@ export class MediaIntelligenceService {
       where: { id: document.id },
       data: {
         property_extracted_at: new Date(),
+        property_extraction_status: 'completed',
+        property_extraction_error: null,
         extracted_property_count: saved,
       },
     })
     if (notify) {
-      await this.notifications.create({
-        companyId: document.company_id,
-        type: 'property_indexed',
-        severity: saved ? 'success' : 'info',
-        title: saved
-          ? `${saved} propert${saved === 1 ? 'y' : 'ies'} extracted`
-          : 'PDF indexing completed',
-        message: saved
-          ? `${document.file_name} was converted into deduplicated Property Vault records.`
-          : `${document.file_name} did not contain a new identifiable property listing.`,
-        entity: 'property',
-      })
+      try {
+        await this.notifications.create({
+          companyId: document.company_id,
+          type: 'property_indexed',
+          severity: saved ? 'success' : 'info',
+          title: saved
+            ? `${saved} propert${saved === 1 ? 'y' : 'ies'} extracted`
+            : 'PDF indexing completed',
+          message: saved
+            ? `${document.file_name} was converted into deduplicated Property Vault records.`
+            : `${document.file_name} did not contain a new identifiable property listing.`,
+          entity: 'property',
+        })
+      } catch (error) {
+        this.logger.warn(`PDF ${document.id} indexed but notification failed: ${error?.message || 'unknown error'}`)
+      }
     }
   }
 
