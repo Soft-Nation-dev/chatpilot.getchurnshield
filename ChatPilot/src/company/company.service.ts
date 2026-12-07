@@ -575,7 +575,7 @@ Generate ONLY the system prompt text, no explanations.`,
       await this.whatsBaileyService.sendMessage(
         deliveryCompany,
         Number(user.phone),
-        `Your ChatPilot company deletion code is: *${otp}*\\n\\nThis code expires in 5 minutes. Do not share it with anyone.`,
+        `Your ChatPilot company deletion code is: *${otp}*\n\nThis code expires in 5 minutes. Do not share it with anyone.`,
       )
     } catch {
       await this.prisma.auth_challenges.updateMany({
