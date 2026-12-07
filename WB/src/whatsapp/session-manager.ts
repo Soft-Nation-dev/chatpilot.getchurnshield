@@ -38,6 +38,7 @@ export class SessionManager implements OnModuleDestroy {
   private reconnectTimers = new Map<string, NodeJS.Timeout>();
   private sessionCreationPromises = new Map<string, Promise<Session>>();
   private messageStores = new Map<string, Map<string, any>>();
+  private shuttingDown = false;
   private readonly maxReconnectionAttempts = 5;
   private readonly MESSAGE_STORE_LIMIT = 5000;
   // Baileys-compatible pino logger. Level driven by env (default 'info').
@@ -67,6 +68,7 @@ export class SessionManager implements OnModuleDestroy {
     usePairingCode?: boolean,
     phoneNumber?: string,
   ): Promise<Session> {
+    if (this.shuttingDown) throw new Error('Session manager is shutting down');
     const pending = this.sessionCreationPromises.get(id)
     if (pending) return pending
 
@@ -93,7 +95,7 @@ export class SessionManager implements OnModuleDestroy {
   }
 
   private isCurrentSocket(id: string, sock: any): boolean {
-    return this.sessions.get(id)?.sock === sock;
+    return !this.shuttingDown && this.sessions.get(id)?.sock === sock;
   }
 
   private async createSessionInternal(
@@ -172,22 +174,6 @@ export class SessionManager implements OnModuleDestroy {
           return undefined;
         },
       });
-
-      // Request pairing code from WhatsApp if requested
-      if (usePairingCode && phoneNumber) {
-        try {
-          const cleanPhoneNumber = phoneNumber.replace(/\D/g, '');
-          await new Promise(resolve => setTimeout(resolve, 2000));
-          this.logger.info(`[${id}] Requesting WhatsApp pairing code.`);
-          const pairingCode = await sock.requestPairingCode(cleanPhoneNumber);
-          this.pairingCodes.set(id, pairingCode);
-          this.logger.info(`[${id}] WhatsApp pairing code issued.`);
-        } catch (error: any) {
-          this.logger.error(`[${id}] WhatsApp pairing code request failed.`);
-          this.pairingCodes.delete(id);
-          this.logger.error(`[${id}] No valid WhatsApp pairing code was issued.`);
-        }
-      }
 
       sock.ev.on('creds.update', (creds) => {
         if (!this.isCurrentSocket(id, sock)) return;
@@ -273,6 +259,26 @@ export class SessionManager implements OnModuleDestroy {
       };
       this.sessions.set(id, session);
 
+      // Request pairing code from WhatsApp if requested
+      if (usePairingCode && phoneNumber) {
+        try {
+          const cleanPhoneNumber = phoneNumber.replace(/\D/g, '');
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          this.logger.info(`[${id}] Requesting WhatsApp pairing code.`);
+          const pairingCode = await sock.requestPairingCode(cleanPhoneNumber);
+          if (this.isCurrentSocket(id, sock)) {
+            this.pairingCodes.set(id, pairingCode);
+            session.pairingCode = pairingCode;
+          }
+          this.logger.info(`[${id}] WhatsApp pairing code issued.`);
+        } catch (error: any) {
+          this.logger.error(`[${id}] WhatsApp pairing code request failed.`);
+          this.pairingCodes.delete(id);
+          this.logger.error(`[${id}] No valid WhatsApp pairing code was issued.`);
+        }
+      }
+
+
       this.logger.info(`[${id}] WhatsApp session initialized.`);
       return session;
     } catch (error: any) {
@@ -315,9 +321,9 @@ export class SessionManager implements OnModuleDestroy {
 
 
     const session = this.sessions.get(id);
-    if (session && session.sock !== sock) return;
+    if (!this.isCurrentSocket(id, sock)) return;
     if (session) {
-      session.connectionStatus = connection;
+      if (connection) session.connectionStatus = connection;
       if (lastDisconnect?.error) {
         session.lastDisconnectError = lastDisconnect.error;
       }
@@ -402,10 +408,9 @@ export class SessionManager implements OnModuleDestroy {
         }
       } else {
         this.logger.error(
-          `[${id}] ❌ Max reconnection attempts reached. Removing session.`,
+          `[${id}] Max reconnection attempts reached. Preserving credentials for recovery.`,
         );
         this.reconnectionAttempts.delete(id);
-        this.removeSessionById(id);
       }
     }
 
@@ -540,6 +545,7 @@ export class SessionManager implements OnModuleDestroy {
           sessionId: id,
         };
 
+        if (!this.isCurrentSocket(id, sock)) return;
         if (payload.shouldNotifyWebhook) {
           const accepted = await this.sendWebhookWithRetry(payload);
           if (accepted && message.key && !message.key.fromMe && message.message) {
@@ -933,6 +939,7 @@ export class SessionManager implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.shuttingDown = true;
     for (const timer of this.reconnectTimers.values()) clearTimeout(timer)
     this.reconnectTimers.clear()
 
