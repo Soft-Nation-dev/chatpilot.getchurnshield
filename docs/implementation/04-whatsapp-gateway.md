@@ -1,0 +1,84 @@
+# Group 4 — WhatsApp gateway reliability
+
+**Status:** Partial implementation committed; CI validation pending; not merged or deployed  
+**Working branch:** `cloud-work`
+
+## Objectives
+
+Stabilize the existing Baileys gateway without migrating to the official WhatsApp Business API. Prevent duplicate socket creation, make pairing codes truthful, preserve valid authentication state during transient failures, persist credentials before shutdown, and improve delivery/retry lifecycle behavior.
+
+## Issues identified
+
+- Pairing-code request failures generated a random fallback code that was not issued by WhatsApp, creating false pairing information.
+- Reconnection callbacks could schedule repeated timers for one session, and overlapping manual/reconnect calls could create multiple sockets for the same company.
+- Persisted auth-state writes were debounced but had no explicit flush operation.
+- Process SIGTERM/SIGINT handlers called `process.exit(0)` directly, bypassing Nest lifecycle hooks and risking loss of the final credential write.
+- Existing gateway code still needs broader delivery idempotency, retry/backoff, message status, media-limit and stale-socket lifecycle work.
+
+## Changes implemented so far
+
+- Removed the fabricated fallback pairing code. On a real pairing-code request failure, the gateway now clears any stored code and reports that no valid code was issued.
+- Added a per-session creation-promise lock so concurrent calls reuse one in-flight session creation or an existing active session.
+- Added one reconnect timer per session and clears it when the connection opens or a session is removed.
+- Added an explicit auth-state `flush` method that cancels the debounce timer and persists the latest encrypted creds/keys immediately.
+- Added `SessionManager.onModuleDestroy()`: it clears reconnect timers, closes socket transports without logging the WhatsApp account out, flushes auth state and clears in-memory maps.
+- Enabled Nest shutdown hooks for SIGTERM/SIGINT and removed the direct process-exit signal handlers.
+- Added tests for concurrent session creation, active-session reuse and credential flush/socket close on shutdown.
+
+## Files modified
+
+- `WB/src/whatsapp/session-manager.ts`
+- `WB/src/whatsapp/session-manager.spec.ts`
+- `WB/src/whatsapp/helpers/prisma-auth-state.ts`
+- `WB/src/main.ts`
+
+## Architecture and implementation decisions
+
+Baileys remains the WhatsApp transport. A transient socket close must not delete persisted credentials; only explicit logout/session removal or terminal authentication conditions should remove the session. Graceful process shutdown closes the transport without calling `logout()`, then flushes credentials to PostgreSQL.
+
+The existing AES-GCM session-state encryption from Group 2 remains required. The gateway must receive `WHATSAPP_SESSION_ENCRYPTION_KEY` before initializing persisted auth state.
+
+## Database migrations and compatibility
+
+No Group 4 database migration was added. Session records remain in the existing `whats_app_session` table. Existing plaintext records are read through the Group 2 compatibility path and re-saved encrypted on load; no session reset or production data mutation was performed.
+
+## Environment variable requirements
+
+- `WHATSAPP_SESSION_ENCRYPTION_KEY`: dedicated random secret, minimum 32 characters, distinct from JWT/OTP/data keys.
+- Existing `WEBHOOK_URL`, `chatPilot_API_KEY` and database configuration remain in use.
+
+## Tests performed and actual results
+
+Focused lifecycle tests were added to `session-manager.spec.ts`. CI validation for the current code head is pending. The preceding CI run `47822399567` passed the prior WB test/build and API/frontend/infrastructure jobs; the latest lifecycle changes require a fresh run.
+
+No live WhatsApp session was reset, logged out or re-paired. No production gateway deployment was performed.
+
+## Commit references
+
+- Encrypted auth-state flush: `3e91f2f`
+- Session creation lock, reconnection timer and fake pairing fallback removal: `2783d68`
+- Nest shutdown hooks: `f563885`
+- Lifecycle tests: `622deab`
+- Flush even if socket close fails: `f91158f`
+
+## Remaining issues and blockers
+
+- Add delivery idempotency keys and durable retry/backoff with correct terminal delivery states.
+- Verify that failed sends are never recorded as successful.
+- Review all stale socket/heartbeat/timer cleanup paths.
+- Add end-to-end reconnect tests for temporary network failure, logged-out sessions and connection conflicts.
+- Verify live QR/pairing-code behavior without fake fallbacks.
+- Align media types and size limits between ChatPilot and WB.
+- Verify graceful shutdown with a controlled test session and confirm encrypted state is persisted and restored after restart.
+
+## Deployment and verification requirements
+
+Do not deploy until the required session encryption key is provisioned. Test with a controlled non-production WhatsApp account. Do not reset, logout or re-pair live customer sessions for validation. Confirm the existing session remains recoverable after a controlled gateway restart.
+
+## Instructions for resuming development
+
+Continue on `cloud-work`. Run the latest CI suite first. Then test reconnect timer cleanup and credential restore in a disposable environment, followed by message idempotency and delivery-state correctness. Keep Baileys; do not migrate to the official WhatsApp Business API.
+
+## Completion status
+
+**Implemented:** partial. **Tested:** lifecycle tests added; latest CI pending. **Merged:** no. **Deployed:** no. **Production-verified:** no. Group 4 remains in progress.
