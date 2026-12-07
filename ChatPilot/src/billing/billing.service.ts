@@ -279,7 +279,7 @@ export class BillingService {
             company_id: transaction.company_id,
             plan_code: transaction.plan_code,
             payment_type: 'setup_deposit',
-            billing_cycle: input.cycle,
+            billing_cycle: transaction.billing_cycle,
             status: 'paid',
           },
           select: { id: true },
@@ -288,14 +288,15 @@ export class BillingService {
       }
 
       const now = new Date()
-      await tx.billing_transactions.update({
-        where: { id: transaction.id },
+      const updated = await tx.billing_transactions.updateMany({
+        where: { id: transaction.id, status: 'pending' },
         data: {
           status: 'paid',
           provider_transaction_id: providerTransactionId,
           paid_at: now,
         },
       })
+      if (updated.count !== 1) return { received: true, alreadyProcessed: true }
 
       if (transaction.payment_type === 'subscription_upfront') {
         await tx.companies.update({
