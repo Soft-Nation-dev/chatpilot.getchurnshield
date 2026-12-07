@@ -1,3 +1,45 @@
-# Group 9 — Billing and administration
+# Group 9 — Subscriptions, Paystack and administration
 
-Assessment started; implementation pending. Accessible website repositories Getchurnshield and GetChurnSheild were checked for payment-related paths on main; none matched. Payment implementation may be embedded in other files or branches; further inspection required. Owner plans, prices, quotas and entitlements remain outstanding; do not invent these or change live Paystack settings. No billing code changes.
+Status: partial implementation committed; CI, provider sandbox and reconciliation validation pending.
+
+## Commercial source
+
+The owner-supplied GetChurnShield real-estate pricing flyer is the source of truth:
+- Solo Realtor: NGN 60,000 monthly; NGN 288,000 for six months; NGN 504,000 annual; NGN 10,000 setup deposit and NGN 50,000 setup balance.
+- Agency / Team: NGN 120,000 monthly; NGN 576,000 for six months; NGN 1,008,000 annual; NGN 20,000 setup deposit and NGN 100,000 setup balance.
+- Enterprise: NGN 250,000 monthly; NGN 1,200,000 for six months; NGN 2,100,000 annual; NGN 50,000 setup deposit and NGN 200,000 setup balance.
+- Six-month term advertises 20% savings with 60% upfront; annual advertises 30% savings with 70% upfront. The remaining 40% / 30% is represented as a separate balance payment.
+- Setup balance is described as due after the 24-hour live setup window.
+- Advertised providers: Paystack and Flutterwave.
+
+## Repository assessment
+
+Inspected the public `Soft-Nation-dev/Getchurnshield` site and private `Soft-Nation-dev/GetChurnSheild` worker. They are legacy SaaS churn-retention/telemetry projects, not this real-estate automation product, and no reusable Paystack/Flutterwave checkout implementation was found. Do not copy their unrelated MAU pricing or change those repositories as part of this integration.
+
+## Implemented
+
+- Added a tenant-scoped billing transaction ledger and Prisma migration.
+- Added a real-estate plan catalogue with the flyer’s monthly, six-month, annual and setup amounts.
+- Added payment quotes for monthly (100%), six-month (60%), annual (70%), subscription balance, setup deposit and setup balance.
+- Added owner-only checkout and current billing endpoints.
+- Added hosted Paystack and Flutterwave checkout initialization.
+- Added signed webhook validation and provider-side transaction verification before marking a payment paid.
+- Added race-safe pending-to-paid transition; duplicate webhook delivery is idempotent.
+- Monthly subscription payment activates a one-month subscription. Six-month/annual upfront payments remain pending until their separately paid 40%/30% balance is verified; then the term is activated.
+- Added owner billing page, plan selection, provider selection, transaction history and owner-only navigation.
+- Added pricing, quote, checkout and invalid-webhook-signature tests.
+- Added provider secret names to `ChatPilot/.env.example`; no secrets were added to source.
+
+## Important interpretation / release gate
+
+The flyer places the setup deposit and setup balance inside the plan card, with their sum equal to the displayed monthly price. The implementation currently treats these as separate setup-stage payments in addition to the subscription payment schedule because the flyer does not explicitly say whether they are credited toward the subscription total. Confirm this accounting treatment before enabling live checkout. No provider credentials are configured or verified in this change; do not run live payments until Paystack/Flutterwave sandbox tests, callback URL, webhook URLs and merchant account ownership are confirmed.
+
+## Still open
+
+- Confirm whether setup payments are additional setup fees or credits against the first subscription invoice.
+- Configure provider secrets in deployment secret storage and complete sandbox tests for both providers.
+- Configure and verify public webhook endpoints and customer return URL.
+- Add payment reconciliation, refunds/chargebacks, cancellation/renewal handling and failed/expired checkout cleanup.
+- Add plan-entitlement enforcement across team, WhatsApp, social, lead and AI operations. The catalogue is not itself an enforcement layer.
+- Review admin audit and sensitive manual subscription changes.
+- Run migrations and production-equivalent smoke tests only through the approved final release process.
