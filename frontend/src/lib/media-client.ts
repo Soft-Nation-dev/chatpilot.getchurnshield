@@ -10,6 +10,8 @@ export type MediaItem = {
   url: string
   preview_url: string
   is_public: boolean
+  property_extraction_status?: 'pending' | 'processing' | 'completed' | 'failed'
+  property_extraction_error?: string | null
 }
 
 function authHeaders(): Record<string, string> {
