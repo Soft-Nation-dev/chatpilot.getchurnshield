@@ -41,6 +41,10 @@ describe('ContentPublisherService media publication', () => {
     expect(prisma.content_posts.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'published' }),
     }))
+    expect(prisma.content_posts.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 4 },
+      data: { fb_post_id: 'facebook-post-1' },
+    })
   })
 
   it('returns assets to private when no platform publishes them', async () => {
