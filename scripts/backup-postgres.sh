@@ -23,6 +23,6 @@ pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-acl --file="$wo
 pg_restore --list "$work" >/dev/null
 age --recipient "$BACKUP_AGE_RECIPIENT" --output "$encrypted_tmp" "$work"
 mv "$encrypted_tmp" "$target"
-sha256sum "$target" > "$target.sha256"
+(cd "$BACKUP_DIR" && sha256sum "$(basename "$target")" > "$(basename "$target").sha256")
 chmod 600 "$target" "$target.sha256"
 printf 'Encrypted PostgreSQL backup created: %s\n' "$target"
