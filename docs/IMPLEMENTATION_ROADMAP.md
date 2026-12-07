@@ -114,7 +114,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [x] Add per-session creation locking and one reconnect timer per session; broader stale-socket audit remains.
 - [ ] Verify valid auth state is preserved across temporary network failures with reconnect integration tests.
 - [x] Add auth-state flush and Nest-managed graceful shutdown without logging the WhatsApp account out.
-- [ ] Add message idempotency, retry/backoff and accurate delivery-state transitions.
+- [ ] Add durable caller/job idempotency and retry/backoff; [x] persist monotonic sent/delivered/read receipt states.
 - [x] Ensure failed sends are not recorded as successful (ChatPilot now requires a gateway message ID before persisting an outbound row).
 - [ ] Align supported media types and size limits between WB and ChatPilot.
 - [ ] Verify human takeover and AI reply processing cannot race.
@@ -239,3 +239,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 4 outbound acknowledgement | `b47a4e0`, `a9ccf5a` | CI pending | Outbound messages are only persisted after gateway acknowledgement; failed/null send responses now throw and are not recorded as successful. Regression tests added. Queue idempotency, delivery receipts and live reconnect checks remain open. |
 
 | 2026-12-07 | Group 3 backup/restore tooling | `773fc59`, `c4dc063`, `13da84e`, `d03cfd6`, `9da25d2`, `30d6ccc`, `3159d30`, `f9dfde3`, `f3e5777`, `de2e2c9`, `7a0fcc5`, `ec00c7a`, `ba8b7ee` | CI pending | Added age-encrypted PostgreSQL/Redis backup scripts, checksum validation, guarded empty-staging PostgreSQL restore and runbook. No production backup or restore executed; staging, R2 and owner-approved retention remain open. |
+
+| 2026-12-07 | Group 4 delivery receipt states | `49788ff`, `18f7da8`, `d23f9df`, `43dc64f`, `6a1ebfb` | CI pending | Added sent/delivered/read columns, backfilled existing acknowledged messages, and made webhook receipt transitions monotonic. Durable send idempotency and retry/backoff remain open. |
