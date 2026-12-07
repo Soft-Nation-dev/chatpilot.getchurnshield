@@ -28,7 +28,7 @@
     "@nestjs/platform-express": "^11.1.5",
     "@nestjs/swagger": "^11.2.0",
     "@prisma/client": "^6.14.0",
-    "@whiskeysockets/baileys": "7.0.0-rc11",
+    "@whiskeysockets/baileys": "7.1.1",
     "audio-decode": "^2.2.3",
     "axios": "^1.11.0",
     "link-preview-js": "^3.1.0",

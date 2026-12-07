@@ -386,8 +386,10 @@ export class BillingService {
   }
 
   private validHmac(actual: string | undefined, expected: string) {
-    if (!actual || actual.length !== expected.length) return false
-    return timingSafeEqual(Buffer.from(actual), Buffer.from(expected))
+    if (typeof actual !== 'string' || !actual) return false
+    const supplied = Buffer.from(actual)
+    const configured = Buffer.from(expected)
+    return supplied.length === configured.length && timingSafeEqual(supplied, configured)
   }
 
   private async requestJson(url: string, init: RequestInit) {

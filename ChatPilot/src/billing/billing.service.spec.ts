@@ -190,7 +190,7 @@ describe('BillingService checkout security', () => {
     const prisma = { billing_transactions: { findUnique: jest.fn() } }
     const service = new BillingService(prisma as any)
     await expect(
-      service.handlePaystackWebhook('invalid', Buffer.from('{"event":"charge.success"}'), {
+      service.handlePaystackWebhook('é'.repeat(128), Buffer.from('{"event":"charge.success"}'), {
         event: 'charge.success',
         data: { reference: 'gcs_test' },
       }),

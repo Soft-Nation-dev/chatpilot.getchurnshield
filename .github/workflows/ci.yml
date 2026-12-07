@@ -31,6 +31,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/churnshield_ci
       BILLING_POSTGRES_CI: '1'
+      AUTH_POSTGRES_CI: '1'
     defaults:
       run:
         working-directory: ChatPilot
@@ -50,6 +51,12 @@ jobs:
             id SERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT,
             subscription_plan TEXT, subscription_cycle TEXT, subscription_status TEXT,
             subscription_started_at TIMESTAMPTZ, subscription_expires_at TIMESTAMPTZ
+          );
+          CREATE TABLE users (
+            id SERIAL PRIMARY KEY, phone TEXT UNIQUE NOT NULL, company_id INTEGER NOT NULL REFERENCES companies(id),
+            password TEXT NOT NULL, status TEXT NOT NULL, role TEXT NOT NULL, invite_token TEXT,
+            invite_expires_at TIMESTAMPTZ, token_version INTEGER NOT NULL DEFAULT 0,
+            refresh_token_hash TEXT, updated_at TIMESTAMPTZ
           );
           SQL
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207140000_add_billing_transactions/migration.sql
@@ -154,19 +161,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - name: Audit production dependencies (baseline report)
+      - name: Block critical production dependency findings
         working-directory: ${{ matrix.directory }}
-        continue-on-error: true
-        run: npm audit --omit=dev --audit-level=high
-      - name: Prepare dependency updates for review on cloud-work
-        if: github.head_ref == 'cloud-work'
-        working-directory: ${{ matrix.directory }}
-        shell: bash
-        run: |
-          if [[ "$PWD" == */WB ]]; then
-            npm install --save-exact --package-lock-only --ignore-scripts @whiskeysockets/baileys@7.1.1
-          fi
-          npm audit fix --package-lock-only --ignore-scripts --audit-level=critical || true
-          git diff --binary -- package.json package-lock.json > "$RUNNER_TEMP/dependency.patch"
-          sha256sum "$RUNNER_TEMP/dependency.patch"
-          gzip -c "$RUNNER_TEMP/dependency.patch" | base64 -w 3000 | sed 's/^/LOCKPATCH /'
+        run: npm audit --omit=dev --audit-level=critical

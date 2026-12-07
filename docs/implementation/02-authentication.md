@@ -117,3 +117,5 @@ Still open: browser storage/cookie review, a multi-device session model if requi
 ### Invitation acceptance and session issuance
 
 Activation now conditionally consumes a still-valid invitation in the same transaction that establishes the session. A login that overlaps password reset or revocation must still match the credential version when the new session is written. Regression coverage checks the activation predicates and that an unsuccessful claim cannot issue tokens. Disposable database concurrency validation remains open.
+
+Added a PostgreSQL concurrency test for two simultaneous acceptances of one invitation. It checks one activation, one token-version increment, rejection of the other acceptance and persistence of the winning refresh digest.
