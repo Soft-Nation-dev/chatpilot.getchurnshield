@@ -228,39 +228,43 @@ export class AuthService {
     if (!user) return genericResponse
 
     const now = new Date()
-    const recentChallenge = await this.prisma.auth_challenges.findFirst({
-      where: {
-        user_id: user.id,
-        purpose: PASSWORD_RESET_PURPOSE,
-        consumed_at: null,
-        created_at: { gte: new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS) },
-      },
-      orderBy: { created_at: 'desc' },
-      select: { id: true },
-    })
-    if (recentChallenge) return genericResponse
-
-    // Invalidate older outstanding codes before issuing a new challenge.
-    await this.prisma.auth_challenges.updateMany({
-      where: {
-        user_id: user.id,
-        purpose: PASSWORD_RESET_PURPOSE,
-        consumed_at: null,
-      },
-      data: { consumed_at: now },
-    })
-
     const otp = createOtpCode()
-    const challenge = await this.prisma.auth_challenges.create({
-      data: {
-        user_id: user.id,
-        purpose: PASSWORD_RESET_PURPOSE,
-        code_hash: hashOtp(otp, otpSecret),
-        expires_at: new Date(now.getTime() + OTP_TTL_MS),
-        max_attempts: OTP_MAX_ATTEMPTS,
-      },
-      select: { id: true },
+    // Serialize issuance per user so concurrent requests cannot bypass cooldown.
+    const challenge = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${user.id} FOR UPDATE`
+      const recentChallenge = await tx.auth_challenges.findFirst({
+        where: {
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          consumed_at: null,
+          created_at: { gte: new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS) },
+        },
+        orderBy: { created_at: 'desc' },
+        select: { id: true },
+      })
+      if (recentChallenge) return null
+
+      await tx.auth_challenges.updateMany({
+        where: {
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          consumed_at: null,
+        },
+        data: { consumed_at: now },
+      })
+
+      return tx.auth_challenges.create({
+        data: {
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          code_hash: hashOtp(otp, otpSecret),
+          expires_at: new Date(now.getTime() + OTP_TTL_MS),
+          max_attempts: OTP_MAX_ATTEMPTS,
+        },
+        select: { id: true },
+      })
     })
+    if (!challenge) return genericResponse
 
     try {
       const deliveryCompany = await this.companyService.findById(
