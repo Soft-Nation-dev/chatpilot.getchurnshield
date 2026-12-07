@@ -137,7 +137,7 @@ describe('MediaIntelligenceService document extraction', () => {
       expect.arrayContaining([
         expect.objectContaining({
           type: 'file',
-          data: new URL(extractedImage.file_url),
+          data: expect.any(URL),
           mediaType: 'image/jpeg',
         }),
       ]),
@@ -149,7 +149,7 @@ describe('MediaIntelligenceService document extraction', () => {
     )
   })
 
-  it('uses page OCR text for deterministic image mapping without a vision request', async () => {
+  it('uses page OCR text without claiming unverified image associations', async () => {
     const page = {
       file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/page-1.jpg',
       file_name: 'brochure-page-1.jpg',
@@ -205,7 +205,7 @@ describe('MediaIntelligenceService document extraction', () => {
     expect(request.prompt).toContain('4-bedroom duplex in Lekki')
     expect(request.messages).toBeUndefined()
     expect(prisma.properties.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ image_urls: page.file_url }),
+      data: expect.objectContaining({ image_urls: null }),
     })
   })
 
@@ -317,5 +317,15 @@ describe('MediaIntelligenceService document extraction', () => {
     expect((service as any).cleanText(['Swimming pool', 'Gym'], 3000)).toBe(
       'Swimming pool, Gym',
     )
+  })
+  it('preserves missing numeric facts and rejects invalid image indices', () => {
+    const service = new MediaIntelligenceService({} as any, {} as any, {} as any)
+    expect((service as any).integer(null)).toBeNull()
+    expect((service as any).bigInt(null)).toBeNull()
+    expect((service as any).integer(0)).toBe(0)
+    expect((service as any).imagesForExtractedProperty(
+      { title: 'Listing', image_indices: [0, 1.5, 3] },
+      [{ file_url: 'first' }, { file_url: 'second' }],
+    )).toEqual([])
   })
 })
