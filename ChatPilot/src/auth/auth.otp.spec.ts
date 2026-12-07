@@ -10,6 +10,10 @@ describe('AuthService password recovery OTP', () => {
   }
 
   function build(user: any = { id: 4, phone: '2348012345678' }, challenge: any = null) {
+    const tx: any = {
+      auth_challenges: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      users: { update: jest.fn().mockResolvedValue({ id: 4 }) },
+    }
     const prisma: any = {
       users: {
         findUnique: jest.fn().mockResolvedValue(user),
@@ -20,12 +24,7 @@ describe('AuthService password recovery OTP', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         create: jest.fn().mockResolvedValue({ id: 22 }),
       },
-      $transaction: jest.fn(async (callback: any) =>
-        callback({
-          auth_challenges: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-          users: { update: jest.fn().mockResolvedValue({ id: 4 }) },
-        }),
-      ),
+      $transaction: jest.fn(async (callback: any) => callback(tx)),
     }
     const companyService = { findById: jest.fn().mockResolvedValue({ id: 1 }) }
     const whatsBaileyService = { sendMessage: jest.fn().mockResolvedValue({ success: true }) }
@@ -37,7 +36,7 @@ describe('AuthService password recovery OTP', () => {
       companyService as any,
       whatsBaileyService as any,
     )
-    return { service, prisma, companyService, whatsBaileyService }
+    return { service, prisma, companyService, whatsBaileyService, tx }
   }
 
   it('returns the same response and does not send for an unknown phone', async () => {
@@ -81,14 +80,20 @@ describe('AuthService password recovery OTP', () => {
       max_attempts: 5,
       verified_at: new Date(),
     }
-    const { service, prisma } = build(undefined, challenge)
+    const { service, prisma, tx } = build(undefined, challenge)
     await expect(service.resetPassword({
       phone: '2348012345678',
       otp: '123456',
       new_password: 'Str0ng!Pass',
     } as any)).resolves.toEqual({ success: true, message: 'Password reset successfully' })
     expect(prisma.$transaction).toHaveBeenCalledTimes(1)
-    const tx = await prisma.$transaction.mock.results[0].value
-    expect(tx).toBeUndefined()
+    expect(tx.auth_challenges.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 9, purpose: 'password_reset', consumed_at: null }),
+      data: { consumed_at: expect.any(Date) },
+    }))
+    expect(tx.users.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 4 },
+      data: expect.objectContaining({ token_version: { increment: 1 } }),
+    }))
   })
 })
