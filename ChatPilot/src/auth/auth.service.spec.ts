@@ -55,6 +55,46 @@ describe('AuthService refresh-token rotation', () => {
     },
   })
 
+  it('starts a new token family on login so an old device cannot revoke the new one', async () => {
+    const current = {
+      id: 8, phone: '2348012345678', company_id: 7, role: 'owner', token_version: 4,
+    }
+    const tx = {
+      users: {
+        update: jest.fn()
+          .mockResolvedValueOnce(current)
+          .mockResolvedValueOnce({ id: 8 }),
+      },
+    }
+    const prisma = {
+      $transaction: jest.fn(async callback => callback(tx)),
+    }
+    const jwt = {
+      sign: jest.fn()
+        .mockReturnValueOnce('new-access-token')
+        .mockReturnValueOnce('new-refresh-token'),
+    }
+    const service = new AuthService(prisma as any, jwt as any, {
+      jwtSecret: 'access-secret',
+      jwtRefreshSecret: 'refresh-secret',
+    } as any, {} as any, {} as any)
+
+    await (service as any).issueTokens({
+      id: 8, phone: '2348012345678', company_id: 7, role: 'owner', token_version: 3,
+    })
+
+    expect(tx.users.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 8 },
+      data: { token_version: { increment: 1 }, refresh_token_hash: null },
+      select: { id: true, phone: true, company_id: true, role: true, token_version: true },
+    })
+    expect(tx.users.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 8 },
+      data: { refresh_token_hash: tokenHash('new-refresh-token') },
+      select: { id: true },
+    })
+  })
+
   it('rotates a stored refresh token and persists only the next token hash', async () => {
     const user = activeUser(tokenHash(refreshToken))
     const prisma = {
