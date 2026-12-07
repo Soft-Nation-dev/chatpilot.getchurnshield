@@ -175,7 +175,7 @@ export interface BuyerFinderStatus {
     active: number
     delayed: number
     failed: number
-  }
+  } | null
   sources: BuyerFinderSettings['sources']
   recent_runs: Array<{
     id: number

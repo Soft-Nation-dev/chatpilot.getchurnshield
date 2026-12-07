@@ -764,7 +764,7 @@ export class CompanyController {
         result.contact as any,
         req.user,
       ),
-      messages: this.contactRedaction.redactMessagesForUser(result.messages, req.user),
+      messages: this.contactRedaction.redactMessagesForUser(result.messages, req.user, [result.contact?.phone, result.contact?.lid]),
     }
   }
 

@@ -78,7 +78,7 @@ export class LeadsController {
   ) {
     await this.verifyOwnership(req.user.userId, id)
     const result = await this.leadsService.detail(id, leadId)
-    return { lead: this.contactRedaction.redactForUser(result.lead, req.user), messages: this.contactRedaction.redactMessagesForUser(result.messages, req.user) }
+    return { lead: this.contactRedaction.redactForUser(result.lead, req.user), messages: this.contactRedaction.redactMessagesForUser(result.messages, req.user, [result.lead?.phone]) }
   }
 
   @ApiOperation({ summary: 'Send a manual message to a lead' })

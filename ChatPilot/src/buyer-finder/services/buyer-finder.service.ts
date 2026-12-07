@@ -66,9 +66,13 @@ export class BuyerFinderService {
     if (targetStates && !targetStates.length) {
       throw new BadRequestException('Select at least one target state')
     }
+    // Never spread an untrusted request body into a tenant-scoped Prisma write.
     const safeInput = {
-      ...input,
-      ...(input.enabled === true ? { shadow_mode: true } : {}),
+      enabled: input.enabled,
+      shadow_mode: input.enabled === true ? true : input.shadow_mode,
+      exclusivity_limit: input.exclusivity_limit,
+      min_intent_score: input.min_intent_score,
+      daily_outreach_limit: input.daily_outreach_limit,
     }
     return this.prisma.buyer_finder_settings.upsert({
       where: { company_id: companyId },
@@ -166,24 +170,14 @@ export class BuyerFinderService {
   }
 
   async status(companyId: number) {
-    const [settings, runs, queueCounts] = await Promise.all([
-      this.getSettings(companyId),
-      this.prisma.buyer_finder_runs.findMany({
-        where: {
-          kind: {
-            in: [BuyerFinderJobKind.SCAN, BuyerFinderJobKind.DISCOVER],
-          },
-        },
-        orderBy: { started_at: 'desc' },
-        take: 8,
-      }),
-      this.queue.getJobCounts('waiting', 'active', 'delayed', 'failed'),
-    ])
+    const settings = await this.getSettings(companyId)
+    // Runs and queue counts are system-wide, not tenant-scoped.
+    // Do not disclose their summaries, errors or activity to tenant users.
     return {
       last_successful_scan: settings.last_scan_at,
-      queue: queueCounts,
+      queue: null,
       sources: settings.sources,
-      recent_runs: runs,
+      recent_runs: [],
     }
   }
 

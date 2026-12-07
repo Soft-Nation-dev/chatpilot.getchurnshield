@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -59,6 +60,7 @@ export class BuyerFinderController {
     @Body() body: UpdateBuyerFinderSettingsDto,
   ) {
     await this.authorize(req, companyId)
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     return this.buyerFinder.updateSettings(companyId, body)
   }
 
@@ -79,8 +81,13 @@ export class BuyerFinderController {
     })
     return feed.map(item => ({
       ...item,
+      comment: this.contactRedaction.redactTextForUser(item.comment, req.user, [item.prospect.phone]),
+      intent_reason: this.contactRedaction.redactTextForUser(item.intent_reason, req.user, [item.prospect.phone]),
+      whatsapp_script: this.contactRedaction.redactTextForUser(item.whatsapp_script, req.user, [item.prospect.phone]),
+      dm_script: this.contactRedaction.redactTextForUser(item.dm_script, req.user, [item.prospect.phone]),
       prospect: {
         ...item.prospect,
+        name: this.contactRedaction.redactTextForUser(item.prospect.name, req.user, [item.prospect.phone]),
         phone: this.contactRedaction.redactPhoneForUser(
           item.prospect.phone,
           req.user,
@@ -116,6 +123,7 @@ export class BuyerFinderController {
     @Param('id', ParseIntPipe) companyId: number,
   ) {
     await this.authorize(req, companyId)
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     return this.buyerFinder.requestScan(companyId)
   }
 

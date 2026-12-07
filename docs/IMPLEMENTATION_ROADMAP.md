@@ -48,7 +48,7 @@
 
 - [x] Authenticate WB-to-ChatPilot inbound, status, delivery-update and media-upload webhook requests using the existing shared internal service credential; reject missing/invalid credentials.
 - [x] Add the corresponding credential to WB configuration and ensure every outbound WB webhook call sends it.
-- [ ] Authenticate ChatPilot-to-WB operations as well (implemented with guard, client credential and authenticated deployment health check; pending CI).
+- [x] Authenticate ChatPilot-to-WB operations as well (guard, client credential and authenticated deployment health check; CI 47789331826 passed).
 - [x] Protect background-task enqueue and stale-job maintenance endpoints; replace destructive GET operations with authenticated POST/administrative operations.
 - [x] Remove or lock down the unauthenticated database-wide duplicate-contact merge endpoint; provide a safe, authenticated maintenance path only if still needed.
 - [x] Protect the all-company WhatsApp connection-status synchronization endpoint.
@@ -56,17 +56,17 @@
 - [x] Fix the authenticated send-message route so the selected contact must belong to the requested company.
 - [ ] Audit all controller routes for missing authentication, missing role checks and cross-tenant IDOR.
 - [x] Prevent cross-company social-account reassignment (five regression tests; CI run 47786696248 passed).
-- [ ] Revalidate OAuth callback owner authorization and manual token/account binding (implemented; awaiting new CI and live Meta validation).
+- [ ] Revalidate OAuth callback owner authorization and manual token/account binding (implemented; CI passed; live Meta validation pending).
 - [x] Remove insecure default Bull Board credentials; fail closed when credentials are missing and compare credentials safely.
 - [x] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
-- [ ] Apply contact-phone redaction consistently. Agent default grant reversed; retain explicit owner permission. Verify all API responses, including legacy leads and message metadata.
-- [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; tenant-bound media signatures, same-company property references, PDF publication denial and authorized explicit marketing publication implemented; fresh CI and real R2/VPS smoke tests pending.
+- [ ] Apply contact-phone redaction consistently. Agent default grant reversed; retain explicit owner permission. Restricted agents receive redacted legacy Leads, Buyer Finder prospect data, contact history and nested chat previews; remaining legacy public chat-media storage and real end-to-end verification are open.
+- [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; tenant-bound media signatures, same-company property references, PDF publication denial and authorized explicit marketing publication implemented; CI 47790019853 passed; real R2/VPS smoke tests pending.
 - [ ] Validate and constrain remote media fetches: PDF and WB outbound media downloads now require configured media origins, no redirects and bounded sizes; remaining AI media-fetch paths require review and production-equivalent smoke tests.
 - [ ] Add regression tests for unauthorized, cross-company and allowed same-company access.
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
 
-**Batch 1 note:** Prior commits implement signed private-media access and explicit marketing publication controls, including document-page derivatives. End-to-end privacy checks, remote-fetch restrictions and a complete route/role audit remain open. CI run 47780944522 passed API tests/build, WB tests/build and frontend build at `40383a1a73a0085e2e3ce63fafc719be3133096a`; this is not a production verification. The latest social-account fix requires fresh CI. Before a production merge, verify the configured shared `chatPilot_API_KEY` matches between services, verify `ADMIN_SECRET`, confirm `COLD_OUTREACH_ENABLED` remains false, and review the remaining media publication migration (blanket phone grant migration removed) and media privacy behavior with production-equivalent fixtures. Do not expose values or bypass checks.
+**Batch 1 note:** Prior commits implement signed private-media access and explicit marketing publication controls, including document-page derivatives. End-to-end privacy checks, remote-fetch restrictions and a complete route/role audit remain open. CI run 47780944522 passed API tests/build, WB tests/build and frontend build at `40383a1a73a0085e2e3ce63fafc719be3133096a`; this is not a production verification. Subsequent CI runs 47786696248, 47788627603, 47788951330, 47789331826 and 47790019853 passed. This batch also adds safe Buyer Finder settings writes, removes global scan metadata from tenant responses, and restricts settings/manual scan roles; latest regression tests require CI. Before a production merge, verify the configured shared `chatPilot_API_KEY` matches between services, verify `ADMIN_SECRET`, confirm `COLD_OUTREACH_ENABLED` remains false, and review the remaining media publication migration (blanket phone grant migration removed) and media privacy behavior with production-equivalent fixtures. Do not expose values or bypass checks.
 
 ## Batch 2 — Authentication and account protection (P0)
 
