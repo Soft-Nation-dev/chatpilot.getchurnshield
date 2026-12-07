@@ -112,3 +112,8 @@ Continue on `cloud-work`. Latest CI passed. Next, test reconnect timer cleanup a
 Commit `b47a4e0` changes ChatPilot to persist an outbound message only after the WhatsApp gateway returns a message ID. A null/failed gateway response now raises a service-unavailable error instead of creating a misleading outbound history row. Regression tests cover both failed and acknowledged sends.
 
 Still open: durable caller-supplied idempotency keys across queue retries, provider receipt/delivery-state reconciliation, retry/backoff policy, media parity, human-takeover race coverage and live reconnect/restore verification.
+
+
+## Delivery receipt state checkpoint
+
+Commits `49788ff`, `18f7da8`, `d23f9df`, `43dc64f` and `6a1ebfb` add persisted outbound `sent`, `delivered` and `read` states. The gateway's receipt callback now updates all supported states; transitions are monotonic so a late lower-level receipt cannot downgrade a delivered/read message. Existing outbound rows with a WhatsApp ID are backfilled to sent/read during migration. Regression tests cover transition ordering.
