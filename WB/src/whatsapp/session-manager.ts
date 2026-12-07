@@ -9,7 +9,7 @@ import type { WASocket } from '@whiskeysockets/baileys';
 // Runtime values are loaded dynamically per session (Baileys v7 is ESM-only).
 import * as qrcode from 'qrcode';
 import axios from 'axios';
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import pino from 'pino';
 import { createPrismaAuthState } from './helpers/prisma-auth-state';
 import { StorageService } from './storage-service';
@@ -21,6 +21,7 @@ type Session = {
   pairingCode?: string;
   connectionStatus?: string;
   lastDisconnectError?: any;
+  flushAuthState?: () => Promise<void>;
 };
 
 export const isDirectWhatsAppChat = (remoteJid?: string | null): boolean =>
@@ -29,11 +30,13 @@ export const isDirectWhatsAppChat = (remoteJid?: string | null): boolean =>
   );
 
 @Injectable()
-export class SessionManager {
+export class SessionManager implements OnModuleDestroy {
   private sessions: Map<string, Session> = new Map();
   private qrCodes = new Map<string, string>();
   private pairingCodes = new Map<string, string>();
   private reconnectionAttempts = new Map<string, number>();
+  private reconnectTimers = new Map<string, NodeJS.Timeout>();
+  private sessionCreationPromises = new Map<string, Promise<Session>>();
   private messageStores = new Map<string, Map<string, any>>();
   private readonly maxReconnectionAttempts = 5;
   private readonly MESSAGE_STORE_LIMIT = 5000;
@@ -64,13 +67,43 @@ export class SessionManager {
     usePairingCode?: boolean,
     phoneNumber?: string,
   ): Promise<Session> {
+    const pending = this.sessionCreationPromises.get(id)
+    if (pending) return pending
+
+    const current = this.sessions.get(id)
+    if (current && current.connectionStatus !== 'close') return current
+    if (current) {
+      try {
+        ;(current.sock as any).end(undefined)
+      } catch {
+        // The previous socket is already closed; continue with one replacement.
+      }
+      this.sessions.delete(id)
+    }
+
+    const creation = this.createSessionInternal(id, usePairingCode, phoneNumber)
+    this.sessionCreationPromises.set(id, creation)
+    try {
+      return await creation
+    } finally {
+      if (this.sessionCreationPromises.get(id) === creation) {
+        this.sessionCreationPromises.delete(id)
+      }
+    }
+  }
+
+  private async createSessionInternal(
+    id: string,
+    usePairingCode?: boolean,
+    phoneNumber?: string,
+  ): Promise<Session> {
     try {
       this.logger.info(`[${id}] Creating WhatsApp session${usePairingCode ? ' with pairing code' : ''}...`);
       // Baileys v7 is ESM-only — loaded via cached dynamic import (see getBaileys()).
       const baileys = await this.getBaileys();
       const makeWASocket = baileys.default?.makeWASocket || baileys.makeWASocket || baileys.default;
       const { fetchLatestWaWebVersion } = baileys;
-      const { state, saveCreds } = await createPrismaAuthState(id, this.prisma);
+      const { state, saveCreds, flush } = await createPrismaAuthState(id, this.prisma);
       const { version, isLatest } = await fetchLatestWaWebVersion({});
 
       // Initialize message store for retry support
@@ -147,9 +180,8 @@ export class SessionManager {
           this.logger.info(`[${id}] WhatsApp pairing code issued.`);
         } catch (error: any) {
           this.logger.error(`[${id}] WhatsApp pairing code request failed.`);
-          const fallbackCode = Math.floor(10000000 + Math.random() * 90000000).toString();
-          this.pairingCodes.set(id, fallbackCode);
-          this.logger.warn(`[${id}] A fallback pairing code was generated; live pairing validation is required.`);
+          this.pairingCodes.delete(id);
+          this.logger.error(`[${id}] No valid WhatsApp pairing code was issued.`);
         }
       }
 
@@ -252,6 +284,7 @@ export class SessionManager {
         id,
         sock,
         pairingCode: usePairingCode ? this.pairingCodes.get(id) : undefined,
+        flushAuthState: flush,
       };
       this.sessions.set(id, session);
 
@@ -349,15 +382,16 @@ export class SessionManager {
           `[${id}] Connection failed (attempt ${attempts + 1}/${this.maxReconnectionAttempts}). Retrying in ${delay}ms...`,
         );
 
-        setTimeout(() => {
-          this.reconnectionAttempts.set(id, attempts + 1);
-          this.createSession(id).catch((error) => {
-            this.logger.error(
-              `[${id}] Reconnection failed:`,
-              error?.message || 'Unknown error',
-            );
-          });
-        }, delay);
+        if (!this.reconnectTimers.has(id)) {
+          const timer = setTimeout(() => {
+            this.reconnectTimers.delete(id);
+            this.reconnectionAttempts.set(id, attempts + 1);
+            this.createSession(id).catch(() => {
+              this.logger.error(`[${id}] Reconnection attempt failed.`);
+            });
+          }, delay);
+          this.reconnectTimers.set(id, timer);
+        }
       } else {
         this.logger.error(
           `[${id}] ❌ Max reconnection attempts reached. Removing session.`,
@@ -368,7 +402,10 @@ export class SessionManager {
     }
 
     if (connection === 'open') {
-      this.logger.info(`[${id}] WhatsApp connection established.`);
+      const reconnectTimer = this.reconnectTimers.get(id);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      this.reconnectTimers.delete(id);
+      this.logger.info(`[${id}] WhatsApp connection established.`)
       this.reconnectionAttempts.delete(id);
 
       sock.sendPresenceUpdate('available').catch((err: any) => {
@@ -887,7 +924,38 @@ export class SessionManager {
     };
   }
 
+  async onModuleDestroy() {
+    for (const timer of this.reconnectTimers.values()) clearTimeout(timer)
+    this.reconnectTimers.clear()
+
+    const activeSessions = Array.from(this.sessions.entries())
+    await Promise.all(
+      activeSessions.map(async ([id, session]) => {
+        const sock = session.sock as any
+        if (sock?._healthCheckInterval) clearInterval(sock._healthCheckInterval)
+        if (sock?._presenceHeartbeat) clearInterval(sock._presenceHeartbeat)
+        try {
+          // end() closes the transport without logging the WhatsApp account out.
+          sock?.end?.(undefined)
+          await session.flushAuthState?.()
+        } catch {
+          this.logger.error(`[${id}] Failed to flush session state during shutdown.`)
+        }
+      }),
+    )
+
+    this.sessions.clear()
+    this.qrCodes.clear()
+    this.pairingCodes.clear()
+    this.reconnectionAttempts.clear()
+    this.messageStores.clear()
+    this.sessionCreationPromises.clear()
+  }
+
   async removeSessionById(id: string) {
+    const reconnectTimer = this.reconnectTimers.get(id)
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    this.reconnectTimers.delete(id)
     const sessionExists = this.sessions.has(id);
     const session = this.sessions.get(id);
 
