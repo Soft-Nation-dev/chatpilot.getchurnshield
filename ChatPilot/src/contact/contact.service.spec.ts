@@ -1,0 +1,36 @@
+import { ContactService } from './contact.service'
+
+describe('ContactService outbound delivery acknowledgement', () => {
+  const contact = {
+    id: 5,
+    phone: BigInt('2348012345678'),
+    lid: null,
+    companies: { id: 7, session_id: 'session-7' },
+  }
+
+  it('does not persist a message when the WhatsApp gateway returns no message ID', async () => {
+    const prisma = { messages: { create: jest.fn() } }
+    const whatsBailey = { sendMessage: jest.fn().mockResolvedValue(null) }
+    const service = new ContactService(prisma as any, whatsBailey as any)
+
+    await expect(service.sendMessage(contact as any, 'Hello'))
+      .rejects.toThrow('WhatsApp did not confirm message acceptance')
+    expect(prisma.messages.create).not.toHaveBeenCalled()
+  })
+
+  it('persists an outbound message only after the gateway returns its message ID', async () => {
+    const prisma = { messages: { create: jest.fn().mockResolvedValue({ id: 9 }) } }
+    const whatsBailey = { sendMessage: jest.fn().mockResolvedValue('wamid-123') }
+    const service = new ContactService(prisma as any, whatsBailey as any)
+
+    await service.sendMessage(contact as any, 'Hello')
+
+    expect(prisma.messages.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        contact_id: 5,
+        author_type: 'bot',
+        wb_id: 'wamid-123',
+      }),
+    })
+  })
+})
