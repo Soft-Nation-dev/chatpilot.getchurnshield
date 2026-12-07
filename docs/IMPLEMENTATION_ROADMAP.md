@@ -178,7 +178,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [x] Add owner-only hosted Paystack and Flutterwave checkout initialization.
 - [x] Verify webhook signatures and provider-side transaction status, currency, reference and amount before settlement; make pending-to-paid settlement idempotent.
 - [x] Add owner billing page, transaction history and admin billing-cycle visibility.
-- [ ] Confirm whether setup payments are additional fees or credited against subscription amounts before enabling live checkout.
+- [x] Owner confirmed that both setup payments are additional to the subscription price. The checkout page discloses this rule.
 - [ ] Configure provider secrets in deployment secret storage; run Paystack and Flutterwave sandbox tests and configure callback/webhook URLs.
 - [ ] Complete payment reconciliation, refunds/chargebacks, cancellation/renewal handling and failed-checkout cleanup.
 - [ ] Enforce plan entitlements across team, WhatsApp, social, lead and AI operations; current catalogue is not an enforcement layer.
@@ -254,3 +254,4 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 3 rehearsal compatibility | Run 47841563825 | Initial rehearsal failed | Runner used a newer PostgreSQL client whose dump requested an unsupported transaction_timeout setting on PostgreSQL 15. Pin the CI client to the rehearsal server major version. |
 | 2026-12-07 | Groups 2 and 6 AI privacy and deduplication | cloud-work | CI pending | Removed sensitive reply/prompt logging in two execution paths. Equivalent JSON arguments now share the same per-turn execution key across property ordering. Cross-job replay remains open. |
 | 2026-12-07 | Group 3 runner compatibility | Run 47841920616 | Client package unavailable on hosted runner | Execute rehearsal scripts inside the PostgreSQL 16 image, with its matching client and synthetic data. |
+| 2026-12-07 | Groups 1 and 7 connected-source ownership and recovery | cloud-work | CI pending | Restrict social credential lookup by company and platform and preserve scan checkpoints on partial comment retrieval. |

@@ -20,7 +20,7 @@ describe('BuyerFinderConnectedSourceService', () => {
     const prisma = {
       social_accounts: {
         findMany: jest.fn().mockResolvedValue([socialRow]),
-        findUnique: jest.fn().mockResolvedValue(socialRow),
+        findFirst: jest.fn().mockResolvedValue(socialRow),
       },
       buyer_finder_accounts: {
         upsert: jest.fn().mockResolvedValue({ id: 44 }),
@@ -77,6 +77,7 @@ describe('BuyerFinderConnectedSourceService', () => {
     const rows = await setupValue.service.fetchPosts(
       {
         id: 44,
+        company_id: 7,
         platform: 'facebook',
         external_id: 'page-1',
         social_account_id: 31,
@@ -95,6 +96,19 @@ describe('BuyerFinderConnectedSourceService', () => {
         since: 1785542400,
       }),
     )
+  })
+
+  it('requires tenant ownership before reading comments and preserves an incomplete scan', async () => {
+    const { service, prisma, graph } = setup()
+    prisma.social_accounts.findFirst.mockResolvedValue(null)
+    const result = await service.fetchComments({
+      id: 44, company_id: 9, social_account_id: 31, platform: 'facebook',
+    }, 'post-1')
+    expect(prisma.social_accounts.findFirst).toHaveBeenCalledWith({
+      where: { id: 31, company_id: 9, platform: 'facebook' },
+    })
+    expect(graph.get).not.toHaveBeenCalled()
+    expect(result).toEqual({ rows: [], succeeded: false })
   })
 
   it('paginates owned posts up to the requested safety limit', async () => {
@@ -119,6 +133,7 @@ describe('BuyerFinderConnectedSourceService', () => {
     const result = await setupValue.service.fetchPosts(
       {
         id: 44,
+        company_id: 7,
         platform: 'facebook',
         external_id: 'page-1',
         social_account_id: 31,

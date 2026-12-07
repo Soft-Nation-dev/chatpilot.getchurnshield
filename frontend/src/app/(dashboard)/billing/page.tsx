@@ -169,7 +169,7 @@ export default function BillingPage() {
           <div><p className="text-xs text-slate-500">Amount to pay now</p><p className="text-2xl font-bold text-slate-900">{money(amount)}</p></div>
           <Button onClick={startCheckout} disabled={checkout || loading || amount <= 0 || user?.role !== 'owner'}>{checkout ? 'Opening checkout…' : 'Continue to secure payment'}</Button>
         </div>
-        <p className="mt-3 text-xs leading-relaxed text-slate-500">For 6-month and annual subscriptions, the upfront payment is 60% and 70% respectively; the remaining subscription balance is a separate payment. Setup deposits and setup balances are separate payment stages. The setup balance is due after the 24-hour live setup window stated in the published plan.</p>
+        <p className="mt-3 text-xs leading-relaxed text-slate-500">For 6-month and annual subscriptions, the upfront payment is 60% and 70% respectively; the remaining subscription balance is a separate payment. The setup deposit and setup balance are both additional to the subscription price. The setup balance is due after the 24-hour live setup window stated in the published plan.</p>
         {user?.role !== 'owner' ? <p className="mt-2 text-sm text-amber-700">Only the workspace owner can initiate payments.</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-red-600">{error}</p> : null}
       </section>

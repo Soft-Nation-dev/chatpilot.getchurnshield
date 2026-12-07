@@ -32,11 +32,10 @@ Inspected the public `Soft-Nation-dev/Getchurnshield` site and private `Soft-Nat
 
 ## Important interpretation / release gate
 
-The flyer places the setup deposit and setup balance inside the plan card, with their sum equal to the displayed monthly price. The implementation currently treats these as separate setup-stage payments in addition to the subscription payment schedule because the flyer does not explicitly say whether they are credited toward the subscription total. Confirm this accounting treatment before enabling live checkout. No provider credentials are configured or verified in this change; do not run live payments until Paystack/Flutterwave sandbox tests, callback URL, webhook URLs and merchant account ownership are confirmed.
+On 7 December 2026 the owner confirmed that both the setup deposit and setup balance are additional to the subscription price. The quote calculation already follows this rule and the checkout page discloses it. No provider credentials are configured or verified in this change; do not run live payments until Paystack/Flutterwave sandbox tests, callback URL, webhook URLs and merchant account ownership are confirmed.
 
 ## Still open
 
-- Confirm whether setup payments are additional setup fees or credits against the first subscription invoice.
 - Configure provider secrets in deployment secret storage and complete sandbox tests for both providers.
 - Configure and verify public webhook endpoints and customer return URL.
 - Add payment reconciliation, refunds/chargebacks, cancellation/renewal handling and failed/expired checkout cleanup.
