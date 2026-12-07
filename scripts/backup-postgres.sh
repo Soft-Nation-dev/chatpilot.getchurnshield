@@ -3,20 +3,26 @@ set -Eeuo pipefail
 umask 077
 
 : "${DATABASE_URL:?DATABASE_URL must be set}"
+: "${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT must be set to the backup recipient public key}"
+command -v pg_dump >/dev/null
+command -v pg_restore >/dev/null
+command -v age >/dev/null
+
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/chatpilot}"
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-tmp="$BACKUP_DIR/postgres-$stamp.dump.tmp"
-target="$BACKUP_DIR/postgres-$stamp.dump"
+work="$(mktemp "$BACKUP_DIR/.postgres-$stamp.XXXXXX")"
+encrypted_tmp="$BACKUP_DIR/.postgres-$stamp.dump.age.tmp"
+target="$BACKUP_DIR/postgres-$stamp.dump.age"
+cleanup() { rm -f "$work" "$encrypted_tmp"; }
+trap cleanup EXIT
 
-cleanup() { rm -f "$tmp" "$tmp.sha256"; }
-trap cleanup ERR INT TERM
-
-pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-acl --file="$tmp"
-pg_restore --list "$tmp" >/dev/null
-mv "$tmp" "$target"
+pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-acl --file="$work"
+pg_restore --list "$work" >/dev/null
+age --recipient "$BACKUP_AGE_RECIPIENT" --output "$encrypted_tmp" "$work"
+mv "$encrypted_tmp" "$target"
 sha256sum "$target" > "$target.sha256"
 chmod 600 "$target" "$target.sha256"
-printf 'PostgreSQL backup created: %s\n' "$target"
+printf 'Encrypted PostgreSQL backup created: %s\n' "$target"
