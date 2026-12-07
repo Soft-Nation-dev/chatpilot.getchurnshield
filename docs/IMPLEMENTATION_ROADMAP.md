@@ -77,17 +77,21 @@ Maintain the individual group records under `docs/implementation/` as work progr
 
 ## Batch 2 — Authentication and account protection (P0)
 
-- [ ] Generate OTPs with a cryptographically secure random source.
-- [ ] Hash OTPs at rest; enforce expiry, atomic one-time use, resend cooldown and verification attempt limits.
-- [ ] Separate password-recovery OTP state from company-deletion OTP state; both flows currently share `users.otp_code` and `users.otp_expires_at`.
-- [ ] Avoid account enumeration in password-recovery responses; current recovery endpoint distinguishes unknown phone numbers.
-- [ ] Increment token/session version after password reset and other security-sensitive events; current password-reset path does not increment `token_version`.
-- [ ] Review access/refresh-token lifecycle, cookie flags and browser storage.
-- [ ] Remove hardcoded company assumptions from recovery and account flows.
-- [ ] Separate encryption keys from JWT signing secrets; design versioned key rotation before changing existing encrypted data.
-- [ ] Encrypt sensitive WhatsApp session credentials and Signal state at rest.
-- [ ] Redact tokens, OTPs, phone numbers and customer message content from logs.
-- [ ] Add auth, OTP and session-revocation regression tests.
+- [x] Generate OTPs with Node's cryptographically secure random source (`randomInt`).
+- [x] Hash OTPs at rest with a dedicated keyed HMAC digest; never store the code in the new challenge records.
+- [x] Add expiry, five-attempt limit, verification state and conditional single-use challenge consumption.
+- [x] Add resend cooldown (concurrent resend serialization still requires validation/hardening).
+- [x] Separate password-recovery and company-deletion OTP state using purpose-scoped `auth_challenges`; legacy user OTP columns remain for compatibility and are no longer used by these flows.
+- [x] Return a generic password-recovery response for known and unknown phone numbers.
+- [x] Increment `token_version` atomically with successful password reset.
+- [x] Replace hardcoded OTP sender company ID with `OTP_DELIVERY_COMPANY_ID` configuration (default remains 1 for backward compatibility).
+- [ ] Review refresh-token lifecycle/rotation, cookie flags and browser storage.
+- [ ] Separate data-encryption keys from JWT signing secrets; design versioned migration before changing existing ciphertext.
+- [ ] Encrypt sensitive WhatsApp session credentials and state at rest.
+- [ ] Complete log redaction for tokens, OTPs, phone numbers and customer message content.
+- [x] Add focused OTP helper, recovery, token-version and company-deletion challenge regression tests; CI result pending.
+
+**Batch 2 status:** Partial implementation is committed to `cloud-work` and held in draft PR #2. The CI run `47820297227` was in progress at the last check; do not treat this group as tested or complete until the run passes and remaining encryption/session/logging work is finished. `OTP_HASH_SECRET` (minimum 32 characters, distinct from JWT keys) must be configured in the backend deployment environment before OTP issuance is enabled. See `docs/implementation/02-authentication.md`.
 
 ## Batch 3 — Deployment and disaster recovery (P1)
 
@@ -196,4 +200,6 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Tenant media and legacy leads | PR #1 | New CI required | Configured origin and company path checks, bounded PDF fetch, scoped legacy lead history/mutations, default-off cold outreach, chat sender redaction |
 | 2026-12-07 | Bidirectional gateway auth and outbound media | PR #1 | New CI required | WB routes require service auth, authenticated health check, media allowlist and redirect/size limits; deploy preflight checks configuration before migration |
 | 2026-12-07 | Tenant-bound signing and publication | PR #1 | New CI required | Property/media signatures restricted to tenant paths, source PDFs cannot become public, content publisher requires owned registered images, privileged publication restricted |
-| 2026-12-07 | Group 1 documentation and Group 2 assessment | `942845d` / `a985cc5` | Repository source review; merge workflows 47808642856, 47808642835 and 47808642948 succeeded | Added `docs/implementation/01-security.md` and `02-authentication.md`; confirmed Group 2 OTP plaintext storage, weak randomness, missing cooldown/attempt limits, account enumeration, non-atomic reuse, shared deletion/recovery OTP fields, and missing password-reset token-version increment. Group 2 implementation remains outstanding. |
+| 2026-12-07 | Group 1 documentation and Group 2 assessment | `942845d` / `a985cc5` | Repository source review; merge workflows 47808642856, 47808642835 and 47808642948 succeeded | Added `docs/implementation/01-security.md` and `02-authentication.md`; confirmed Group 2 OTP plaintext storage, weak randomness, missing cooldown/attempt limits, account enumeration, non-atomic reuse, shared deletion/recovery OTP fields, and missing password-reset token-version increment. |
+
+| 2026-12-07 | Group 2 OTP hardening checkpoint | Draft PR #2 / `5833e91` (current code checkpoint) | CI run 47820297227 pending at last check | Added purpose-scoped OTP challenge table/migration, secure OTP helper, password recovery and company-deletion challenge separation, generic recovery response, bounded attempts/expiry/cooldown, token-version increment, configurable delivery sender and focused tests. Not merged, deployed or production-verified; refresh-token review, encryption-key separation, WhatsApp credential encryption, full log audit and race-safe resend validation remain open. |
