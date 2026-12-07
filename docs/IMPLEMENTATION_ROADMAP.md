@@ -115,7 +115,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [ ] Verify valid auth state is preserved across temporary network failures with reconnect integration tests.
 - [x] Add auth-state flush and Nest-managed graceful shutdown without logging the WhatsApp account out.
 - [ ] Add message idempotency, retry/backoff and accurate delivery-state transitions.
-- [ ] Ensure failed sends are not recorded as successful.
+- [x] Ensure failed sends are not recorded as successful (ChatPilot now requires a gateway message ID before persisting an outbound row).
 - [ ] Align supported media types and size limits between WB and ChatPilot.
 - [ ] Verify human takeover and AI reply processing cannot race.
 - [x] Add focused gateway lifecycle tests; full reconnect/delivery regression suite remains open.
@@ -235,3 +235,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 2 refresh rotation | `ab4e76d`, `4863826`, `edac6c2`, `d848d16`, `5122b24`, `847959c`, `d9e4166` | CI pending | Added refresh-token digest storage, JTI rotation, replay detection and token-family invalidation, one-time legacy upgrade and hash clearing on revocation/password reset; regression tests added. Cookie/storage review and production rollout remain open. |
 
 | 2026-12-07 | Group 2 login-family hardening | `608ee3c`, `dcc5025` | CI pending | Fresh login now increments token version and replaces the prior refresh-token family atomically, avoiding treating a prior device token as replay of a new login. Current model is one active refresh session per user; multi-device support remains a product decision. |
+
+| 2026-12-07 | Group 4 outbound acknowledgement | `b47a4e0`, `a9ccf5a` | CI pending | Outbound messages are only persisted after gateway acknowledgement; failed/null send responses now throw and are not recorded as successful. Regression tests added. Queue idempotency, delivery receipts and live reconnect checks remain open. |
