@@ -138,6 +138,7 @@ export class TeamService {
         status: 'revoked',
         revoked_at: new Date(),
         token_version: { increment: 1 },
+        refresh_token_hash: null,
         invite_token: null,
         invite_expires_at: null,
       },
