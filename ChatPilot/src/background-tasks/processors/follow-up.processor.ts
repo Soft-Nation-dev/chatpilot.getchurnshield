@@ -121,8 +121,7 @@ export class FollowUpProcessor extends WorkerHost {
     let sent = 0
     for (const contact of needsFollowUp) {
       try {
-        await this.sendFollowUp(contact as unknown as Contact)
-        sent++
+        if (await this.sendFollowUp(contact as unknown as Contact)) sent++
       } catch (error) {
         this.logger.error(
           `Failed to send follow-up to contact ${contact.id}`,
@@ -137,7 +136,7 @@ export class FollowUpProcessor extends WorkerHost {
     return { checked: needsFollowUp.length, sent }
   }
 
-  private async sendFollowUp(contact: Contact): Promise<void> {
+  private async sendFollowUp(contact: Contact): Promise<boolean> {
     const gate = await this.chatLifecycle.gate(contact.id, 'FOLLOW_UP')
     if (!gate.allowed) {
       if (contact.companies?.id) {
@@ -149,14 +148,14 @@ export class FollowUpProcessor extends WorkerHost {
           details: { reason: gate.reason, state: gate.state },
         })
       }
-      return
+      return false
     }
     const chatHistory = await this.contactService.getAiChatHistory(
       contact.id,
       true,
     )
 
-    if (chatHistory.length === 0) return
+    if (chatHistory.length === 0) return false
 
     // Build a prompt with the last few messages for context
     const recentMessages = chatHistory.slice(-10)
@@ -186,13 +185,13 @@ export class FollowUpProcessor extends WorkerHost {
         follow_up_due_at: null,
         is_follow_up_sent: true,
       })
-      return
+      return false
     }
 
     const contentParts = this.waFormattingService.splitMessage(text)
     for (const part of contentParts) {
       const sendGate = await this.chatLifecycle.gate(contact.id, 'FOLLOW_UP')
-      if (!sendGate.allowed) return
+      if (!sendGate.allowed) return false
       await this.contactService.sendMessage(contact, part)
     }
 
@@ -216,5 +215,6 @@ export class FollowUpProcessor extends WorkerHost {
     this.logger.log(
       `Follow-up sent to contact ${contact.id} (stage ${stage + 1}/${FOLLOW_UP_STAGE_HOURS.length})`,
     )
+    return true
   }
 }
