@@ -42,10 +42,13 @@ The Prisma `users` model currently has only `otp_code` and `otp_expires_at` for 
 - `ChatPilot/src/common/otp.ts` and `otp.spec.ts`
 - `ChatPilot/src/auth/auth.service.ts` and `auth.otp.spec.ts`
 - `ChatPilot/src/company/company.service.ts` and `company-otp.spec.ts`
+- `ChatPilot/src/common/crypto/message-crypto.ts` and `message-crypto.spec.ts`
 - `ChatPilot/prisma/schema.prisma`
 - `ChatPilot/prisma/migrations/20261207130000_add_auth_challenges/migration.sql`
 - `ChatPilot/src/config/config.configuration.ts` and `config.service.ts`
 - `ChatPilot/.env.example`
+- `WB/src/whatsapp/helpers/session-crypto.ts`, `session-crypto.spec.ts`, `prisma-auth-state.ts` and `session-manager.ts`
+- `WB/.env.example` and `infra/hostinger/.env.example`
 - `docs/implementation/02-authentication.md` and `docs/IMPLEMENTATION_ROADMAP.md`
 
 Refresh-token storage/rotation, data-encryption key separation and WhatsApp credential encryption have not yet been implemented.
@@ -66,24 +69,30 @@ A dedicated OTP HMAC/hash secret and a separate data-encryption key/key-version 
 
 Added tests for secure OTP generation/digest comparison, generic unknown-account recovery response, keyed digest persistence, invalid-code attempt increments, transactional challenge consumption/token-version increment, and distinct company-deletion challenge creation.
 
-**Validation status:** GitHub Actions PR validation run `47820297227` was observed in progress at this checkpoint. No pass/fail result is claimed yet. Local dependency installation and tests were not run because the execution environment cannot resolve GitHub/package hosts. The CI workflow runs Prisma generation, API Jest tests/build, WhatsApp gateway tests/build and frontend build.
+**Validation status:** GitHub Actions PR validation run `47821367518` completed successfully across all three jobs:
+- API: dependency install, Prisma client generation, full Jest suite and NestJS build — success.
+- WhatsApp gateway: dependency install, Jest suite and build — success.
+- Frontend: dependency install and Next.js build — success.
 
-Still required: expiry/cooldown edge cases, simultaneous resend/replay tests, delivery-failure behavior, full company-deletion consumption tests, log redaction, migration compatibility, refresh-token invalidation integration, existing ciphertext compatibility and WhatsApp session encryption tests.
+This confirms CI at the recorded branch head, not production migration or live session verification. No local dependency install was possible because this environment cannot resolve GitHub/package hosts.
+
+Still required: verify migration execution against disposable PostgreSQL; test delivery failure and replay/concurrency against a real database; refresh-token rotation/replay review; broad log redaction; legacy ciphertext migration; and live encrypted WhatsApp session reconnect/persistence tests.
 
 ## Commit references
 
-Group 2 implementation commits are on `cloud-work`; the current PR #2 head is `5833e91b9a1710d3628567da94cea7166808250b`. Key commits include OTP utilities `de2b40d`, additive migration `55ef33a`, schema `d738b2c`, auth recovery `19a97b1` / `9741990` / `94620a0`, company deletion isolation `33958e5` / `5833e91`, and regression tests `c41c7c2`, `ebb25db`, `2fb5108`.
+Group 2 implementation commits are on `cloud-work`; PR #2 remains draft and unmerged. The validated CI run `47821367518` was associated with commit `00df88f5217214eb317d4407c36612f67e249c9a`. Key commits include OTP utilities `de2b40d`, challenge migration `55ef33a`, message encryption `6d5885b`, WhatsApp session encryption `64006bc` / `3fc729c`, serialized resend changes `c932025` / `4fcb0cb`, and tests `54bfe9a`, `f2d9768`, `fb53d71`, `3ee8704`, `00df88f`.
 
 ## Remaining issues and blockers
 
 - `OTP_HASH_SECRET` must be added to the backend deployment secret store before OTP issuance can operate. No secret value has been generated, rotated or deployed here.
+- `DATA_ENCRYPTION_KEY` must be added to the ChatPilot deployment environment before new message/contact writes use the separate key; absent it, the compatibility fallback continues to write legacy `enc:v1` values.
+- `WHATSAPP_SESSION_ENCRYPTION_KEY` must be added to the shared Hostinger `.env` before the gateway can initialize sessions. Existing plaintext session rows are migrated on next state save; no session reset has been performed.
 - `OTP_DELIVERY_COMPANY_ID` defaults to `1` for backward compatibility but can be configured. Verify the configured sender account before release.
-- Simultaneous resend requests need a database-level serialization guard; the current cooldown logic is not yet proven race-safe.
-- The dedicated data-encryption key migration and WhatsApp credential encryption remain outstanding.
+- Refresh-token rotation/replay handling and a full authentication log audit remain open.
 
 ## Deployment and verification requirements
 
-Use the additive migration and validate it against a disposable PostgreSQL database first. Add a dedicated `OTP_HASH_SECRET` of at least 32 characters to deployment secrets and confirm `OTP_DELIVERY_COMPANY_ID` before enabling OTP issuance. Test delivery with a controlled account. No production migration, secret rotation, production deployment, session invalidation or WhatsApp reset has been performed for this group. Do not execute those actions until the migration and recovery plan has been reviewed and approved.
+Use the additive migration and validate it against a disposable PostgreSQL database first. Configure distinct random secrets (at least 32 characters) for `OTP_HASH_SECRET`, `DATA_ENCRYPTION_KEY` and `WHATSAPP_SESSION_ENCRYPTION_KEY`; do not reuse JWT signing keys. Confirm `OTP_DELIVERY_COMPANY_ID` and test delivery with a controlled account. Verify legacy encrypted messages and WhatsApp session rows before rollout. No production migration, secret rotation, production deployment, session invalidation or WhatsApp reset has been performed for this group. Do not execute those actions until the migration and recovery plan has been reviewed and approved.
 
 ## Instructions for resuming development
 
@@ -91,4 +100,4 @@ Continue on `cloud-work`. Implement purpose-separated OTP storage and atomic con
 
 ## Completion status
 
-**Implemented:** partial. **Tested:** focused tests added; CI pending at last check. **Merged:** no (draft PR #2 only). **Deployed:** no. **Production-verified:** no. Group 2 remains in progress and must not be marked complete.
+**Implemented:** substantial partial implementation. **Tested:** API tests/build, WB tests/build and frontend build passed in CI run `47821367518`. **Merged:** no (draft PR #2 only). **Deployed:** no. **Production-verified:** no. Refresh-token replay review, full log audit, deployment secret provisioning and production-equivalent migration/session checks remain before Group 2 can be complete.
