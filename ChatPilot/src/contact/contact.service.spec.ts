@@ -8,6 +8,42 @@ describe('ContactService outbound delivery acknowledgement', () => {
     companies: { id: 7, session_id: 'session-7' },
   }
 
+  it('advances delivery receipts without allowing a status downgrade', async () => {
+    const prisma = { messages: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } }
+    const service = new ContactService(prisma as any, {} as any)
+
+    await service.markOutgoingMessageStatus('wamid-123', 'delivered')
+    expect(prisma.messages.updateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        wb_id: 'wamid-123',
+        author_type: { in: ['bot', 'user_whatsapp'] },
+        OR: [{ delivery_status: null }, { delivery_status: 'sent' }],
+      },
+      data: {
+        delivery_status: 'delivered',
+        delivery_updated_at: expect.any(Date),
+      },
+    })
+
+    await service.markOutgoingMessageStatus('wamid-123', 'read')
+    expect(prisma.messages.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        wb_id: 'wamid-123',
+        author_type: { in: ['bot', 'user_whatsapp'] },
+        OR: [
+          { delivery_status: null },
+          { delivery_status: 'sent' },
+          { delivery_status: 'delivered' },
+        ],
+      },
+      data: {
+        delivery_status: 'read',
+        delivery_updated_at: expect.any(Date),
+        is_read: true,
+      },
+    })
+  })
+
   it('does not persist a message when the WhatsApp gateway returns no message ID', async () => {
     const prisma = { messages: { create: jest.fn() } }
     const whatsBailey = { sendMessage: jest.fn().mockResolvedValue(null) }
@@ -30,6 +66,8 @@ describe('ContactService outbound delivery acknowledgement', () => {
         contact_id: 5,
         author_type: 'bot',
         wb_id: 'wamid-123',
+        delivery_status: 'sent',
+        delivery_updated_at: expect.any(Date),
       }),
     })
   })
