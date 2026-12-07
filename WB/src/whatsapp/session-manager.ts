@@ -255,28 +255,24 @@ export class SessionManager implements OnModuleDestroy {
       });
       if (process.env.ENABLE_MESSAGE_RECEIPT === 'true') {
         sock.ev.on('messages.update', async (messageUpdates) => {
-          const status = {
+          const status: Record<number, string> = {
             2: 'sent',
             3: 'delivered',
             4: 'read',
             5: 'read',
           };
-          const messageId = messageUpdates[0].key.id;
-          const fromMe = messageUpdates[0].key.fromMe;
-          const update = messageUpdates[0].update;
-          if (update.hasOwnProperty('status')) {
+          for (const { key, update } of messageUpdates) {
+            const messageId = key?.id;
+            const receipt = update?.status;
+            if (!messageId || key.fromMe !== true || !receipt || receipt <= 2 || !status[receipt]) continue;
             const body = {
               id: messageId,
               hasStatus: true,
-              status: status[update.status as any],
+              status: status[receipt],
               at: new Date(),
-              fromMe,
+              fromMe: true,
             };
-
-            if (update.status && update.status > 2) {
-              this.logger.info({ session: id, body }, 'Message status update');
-              this.sendUpdateMessageHookWithRetry(body);
-            }
+            await this.sendUpdateMessageHookWithRetry(body);
           }
         });
       }
