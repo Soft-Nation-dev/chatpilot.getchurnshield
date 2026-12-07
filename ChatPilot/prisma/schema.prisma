@@ -705,6 +705,7 @@ model content_automation_settings {
   posting_days      Json?
   platforms         String    @default("facebook,instagram") @db.VarChar(60)
   approval_required Boolean   @default(true)
+  auto_publish_enabled Boolean @default(false)
   property_ratio    Int       @default(100)
   min_reuse_days    Int       @default(14)
   timezone          String    @default("Africa/Lagos") @db.VarChar(60)
