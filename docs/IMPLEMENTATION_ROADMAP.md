@@ -96,15 +96,17 @@ Maintain the individual group records under `docs/implementation/` as work progr
 ## Batch 3 — Deployment and disaster recovery (P1)
 
 - [ ] Establish or document a safe staging environment.
-- [ ] Align CI validation and deployment triggers; ensure feature branch pushes do not deploy production.
-- [ ] Require validation before merging to `main`.
+- [x] Keep production deployment restricted to `main` pushes/manual dispatch; PR validation is separate and feature branches do not deploy.
+- [x] Add an infrastructure CI job for deployment-script syntax and Compose configuration validation; merge remains blocked by the final-only release policy.
 - [ ] Document GitHub/VPS deployment ownership and remove conflicting legacy paths where safe.
-- [ ] Validate required environment variables at startup without printing values.
+- [x] Add a pre-migration guard for required auth/data/session encryption secrets; validate minimum lengths and distinctness without printing values.
 - [ ] Define PostgreSQL, Redis and R2 backup/retention policies.
 - [ ] Test restore procedures in a non-production environment.
-- [ ] Document migration-safe rollback and release procedures.
-- [ ] Add API, worker, Redis, database and WhatsApp gateway health checks.
+- [ ] Document and test migration-safe rollback and release procedures.
+- [x] Add Redis, ChatPilot and WhatsApp gateway health checks; PostgreSQL health check already existed.
 - [ ] Add disk, memory, CPU, queue-depth and error-rate monitoring.
+
+**Batch 3 status:** Partial deployment hardening is committed to `cloud-work`; the new infrastructure CI job is pending. No staging, backup/restore, rollback or monitoring system is in place yet. Deployment now blocks before migrations if dedicated Group 2 secrets are absent or weak. See `docs/implementation/03-infrastructure.md`.
 
 ## Batch 4 — WhatsApp gateway reliability (P1)
 
@@ -204,3 +206,4 @@ Maintain the individual group records under `docs/implementation/` as work progr
 
 | 2026-12-07 | Group 2 OTP hardening checkpoint | Draft PR #2 / `5833e91` (current code checkpoint) | CI run 47820297227 pending at last check | Added purpose-scoped OTP challenge table/migration, secure OTP helper, password recovery and company-deletion challenge separation, generic recovery response, bounded attempts/expiry/cooldown, token-version increment, configurable delivery sender and focused tests. Not merged, deployed or production-verified; refresh-token review, encryption-key separation, WhatsApp credential encryption, full log audit and race-safe resend validation remain open. |
 | 2026-12-07 | Group 2 encryption and log-hardening checkpoint | CI run `47821367518` / commit `00df88f` | API tests + build passed; WB tests + build passed; frontend build passed | Added versioned data-key encryption with legacy v1 read support, AES-GCM encryption of Baileys credentials/Signal keys, serialized OTP resend issuance and selected WhatsApp log redaction. PR #2 remains draft/unmerged; deployment secrets and live migration/session verification remain outstanding. |
+| 2026-12-07 | Group 3 deployment guard and health checks | `22ed013` / `1c56971` / `536ad6b` / `07ab490` / `23f25ed` | Previous API/WB/frontend checks passed in 47821367518; new infrastructure CI pending | Added secret preflight before migration, Redis/API/WB health checks, healthy dependency gating and CI validation for shell scripts/Compose. Staging, backup/restore, rollback and monitoring remain open. |
