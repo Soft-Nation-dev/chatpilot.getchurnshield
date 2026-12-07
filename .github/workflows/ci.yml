@@ -78,3 +78,19 @@ jobs:
         run: |
           cp infra/hostinger/.env.example infra/hostinger/.env
           docker compose -p validation --env-file infra/hostinger/.env -f infra/hostinger/docker-compose.yml config --quiet
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [ChatPilot, WB, frontend]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Audit production dependencies (baseline report)
+        working-directory: ${{ matrix.directory }}
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
