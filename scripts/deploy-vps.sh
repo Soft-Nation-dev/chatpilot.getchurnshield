@@ -6,6 +6,24 @@ archive_path="/tmp/churnshield-${release_sha}.tar.gz"
 release_dir="/opt/churnshield/releases/${release_sha}"
 current_dir="/opt/churnshield/current"
 current_env="${current_dir}/infra/hostinger/.env"
+previous_release="$(readlink -f "${current_dir}" 2>/dev/null || true)"
+
+rollback_previous_release() {
+  if [[ -n "${previous_release}" && -d "${previous_release}/infra/hostinger" ]]; then
+    echo "Attempting application rollback to previous release: ${previous_release}"
+    if (
+      cd "${previous_release}/infra/hostinger" &&
+      docker compose -p deployment --env-file .env build chatpilot whatsapp-bot &&
+      docker compose -p deployment --env-file .env up -d --no-deps whatsapp-bot chatpilot caddy
+    ); then
+      echo "Previous application release restored. Database migrations are not automatically reversed."
+    else
+      echo "Automatic application rollback failed; operator intervention is required." >&2
+    fi
+  else
+    echo "No previous release is available for automatic application rollback." >&2
+  fi
+}
 
 if [[ ! "${release_sha}" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "Invalid release SHA" >&2
@@ -23,8 +41,17 @@ if [[ ! -f "${current_env}" ]]; then
 fi
 
 if [[ ! -d "${release_dir}" ]]; then
-  install -d -m 755 "${release_dir}"
-  tar -xzf "${archive_path}" -C "${release_dir}"
+  temp_release="${release_dir}.tmp.$"
+  cleanup_temp_release() { rm -rf "${temp_release}"; }
+  trap cleanup_temp_release EXIT
+  install -d -m 755 "${temp_release}"
+  tar -xzf "${archive_path}" -C "${temp_release}"
+  [[ -f "${temp_release}/scripts/deploy-vps.sh" ]] || {
+    echo "Release archive is incomplete" >&2
+    exit 5
+  }
+  mv "${temp_release}" "${release_dir}"
+  trap - EXIT
 fi
 
 install -m 600 "${current_env}" "${release_dir}/infra/hostinger/.env"
@@ -50,6 +77,7 @@ for _ in $(seq 1 30); do
 done
 if [[ "${bot_healthy}" -ne 1 ]]; then
   docker logs --tail=150 whatsapp-bot
+  rollback_previous_release
   exit 10
 fi
 
@@ -64,12 +92,21 @@ for _ in $(seq 1 30); do
 done
 if [[ "${api_healthy}" -ne 1 ]]; then
   docker logs --tail=150 chatpilot
+  rollback_previous_release
   exit 11
 fi
 
 # Verify authenticated API-to-gateway communication without exposing session data.
-docker exec chatpilot node -e 'fetch("http://whatsapp-bot:3001/api/v1/whatsapp/health",{headers:{"chatpilot-api-key":process.env.chatPilot_API_KEY||""}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'
-docker compose -p deployment --env-file .env up -d --no-deps caddy
+if ! docker exec chatpilot node -e 'fetch("http://whatsapp-bot:3001/api/v1/whatsapp/health",{headers:{"chatpilot-api-key":process.env.chatPilot_API_KEY||""}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'; then
+  echo "Authenticated ChatPilot-to-WB health check failed." >&2
+  rollback_previous_release
+  exit 12
+fi
+if ! docker compose -p deployment --env-file .env up -d --no-deps caddy; then
+  echo "Caddy activation failed." >&2
+  rollback_previous_release
+  exit 13
+fi
 
 ln -sfn "${release_dir}" /opt/churnshield/current.next
 mv -Tf /opt/churnshield/current.next "${current_dir}"
