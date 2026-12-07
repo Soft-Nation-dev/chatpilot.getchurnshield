@@ -26,11 +26,13 @@ Review of the current deployment path found:
 - Added Redis, ChatPilot and WhatsApp gateway Docker Compose health checks.
 - Changed ChatPilot startup dependencies to wait for Redis and the WhatsApp gateway to become healthy, rather than merely started.
 - Added an infrastructure CI job to run shell syntax validation on deployment scripts and validate the Hostinger Compose file using the checked-in example environment file.
+- Changed release extraction to use a temporary directory and atomic rename, avoiding partially extracted release directories.
+- Added an application rollback attempt to the previous release when WB/API readiness or authenticated internal gateway checks fail. The rollback rebuilds the previous application images and restarts those services; it explicitly does not reverse database migrations.
 
 ## Files modified
 
-- `scripts/deploy-vps.sh`
-- `infra/hostinger/docker-compose.yml`
+- `scripts/deploy-vps.sh` (secret preflight, atomic release extraction and application rollback)
+- `infra/hostinger/docker-compose.yml` (Redis/API/WB health checks and readiness dependencies)
 - `.github/workflows/ci.yml`
 - `docs/implementation/03-infrastructure.md`
 - `docs/IMPLEMENTATION_ROADMAP.md`
@@ -57,7 +59,7 @@ It must also contain the existing JWT signing keys, `chatPilot_API_KEY` and `ADM
 ## Tests performed and actual results
 
 - The previous Group 2 code checkpoint passed API Prisma generation, full Jest suite, API build, WB Jest suite/build and frontend build in CI run `47821367518`.
-- The new infrastructure CI job was added in commit `07ab490`; its run is pending at the time this record was written.
+- The new infrastructure CI job was added in commit `07ab490`; deployment atomicity/rollback changes were added in `979cafa`. CI validation for the current code head is pending at the time this record was written.
 - No live Hostinger deployment, production secret update, migration, backup or restore was performed.
 
 ## Commit references
@@ -65,6 +67,7 @@ It must also contain the existing JWT signing keys, `chatPilot_API_KEY` and `ADM
 - Deployment preflight: `22ed013`
 - Redis and application health checks: `1c56971`, `536ad6b`
 - Infrastructure CI validation: `07ab490`
+- Atomic release extraction and application rollback attempt: `979cafa`
 
 ## Remaining issues and blockers
 
@@ -72,7 +75,7 @@ It must also contain the existing JWT signing keys, `chatPilot_API_KEY` and `ADM
 - Define a staging environment and its data isolation.
 - Decide backup destination, encryption, retention and off-site copy policy before implementing a backup job.
 - Test PostgreSQL/Redis/R2 restore in a non-production environment.
-- Implement and test release rollback, including service-image restoration and migration compatibility.
+- Verify the new rollback path with a deliberately failing non-production release; automatic rollback is application-only and does not reverse database migrations.
 - Add disk, memory, CPU, queue-depth and application error-rate monitoring.
 - Verify health checks against live service endpoints and confirm readiness behavior during cold start.
 - Add release archive integrity checks and atomic extraction/activation.
