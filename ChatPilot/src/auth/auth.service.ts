@@ -242,6 +242,7 @@ export class AuthService {
             business_details: true,
             account_status: true,
             subscription_plan: true,
+            subscription_cycle: true,
             subscription_status: true,
             subscription_started_at: true,
             subscription_expires_at: true,
@@ -500,7 +501,7 @@ export class AuthService {
       },
     })
 
-    return this.generateTokens(updated)
+    return this.issueTokens(updated)
   }
 
   private generateTokens(user: {
