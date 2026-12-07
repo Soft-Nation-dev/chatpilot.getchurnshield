@@ -113,8 +113,12 @@ export default function ContentAutomationPage() {
     try {
       const payload = {
         ...settings,
-        approval_required: !settings.auto_publish_enabled,
-        auto_publish_enabled: settings.auto_publish_enabled,
+        ...(user?.role === 'owner'
+          ? {
+              approval_required: !settings.auto_publish_enabled,
+              auto_publish_enabled: settings.auto_publish_enabled,
+            }
+          : { approval_required: undefined, auto_publish_enabled: undefined }),
         posting_times: times.slice(0, settings.posts_per_day),
         posting_days: settings.posting_days || defaults.posting_days,
       }
