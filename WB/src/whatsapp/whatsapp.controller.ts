@@ -6,6 +6,7 @@ import {
   Param,
   Res,
   UseGuards,
+  HttpCode,
 } from '@nestjs/common';
 import { InternalServiceGuard } from './internal-service.guard';
 import { WhatsappService } from './whatsapp.service';
@@ -254,6 +255,7 @@ export class WhatsappController {
     return { success: true, status };
   }
 
+  @HttpCode(200)
   @Post('sessions/:id/remove')
   @ApiOperation({ summary: 'Remove a specific session' })
   @ApiParam({ name: 'id', description: 'Session ID' })
@@ -262,6 +264,7 @@ export class WhatsappController {
     return { success: result.success, message: result.message };
   }
 
+  @HttpCode(200)
   @Post('sessions/remove-all-inactive')
   @ApiOperation({ summary: '🗑️ Remove all inactive sessions' })
   async removeAllInactiveSessions() {

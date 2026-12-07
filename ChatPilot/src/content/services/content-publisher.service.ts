@@ -25,6 +25,7 @@ export class ContentPublisherService {
     })
 
     if (!post) return 'not_found'
+    if (!['approved', 'scheduled', 'published'].includes(post.status)) return 'not_approved'
 
     if (!PUBLISH_ENABLED) {
       await this.fail(
@@ -64,9 +65,14 @@ export class ContentPublisherService {
     const mediaAsset = imageUrl
       ? await this.prisma.company_assets.findFirst({
           where: { company_id: post.company_id, file_url: imageUrl },
-          select: { id: true, is_public: true },
+          select: { id: true, is_public: true, file_type: true, mime_type: true },
         })
       : null
+    if (imageUrl && (!mediaAsset || mediaAsset.file_type !== 'image' ||
+        /\.pdf(?:$|\?)/i.test(imageUrl) || mediaAsset.mime_type === 'application/pdf')) {
+      await this.fail(postId, 'Use a registered marketing image owned by this company', post.company_id)
+      return 'failed'
+    }
     const mediaWasPublic = Boolean(mediaAsset?.is_public)
     if (mediaAsset && !mediaWasPublic) {
       await this.prisma.company_assets.update({

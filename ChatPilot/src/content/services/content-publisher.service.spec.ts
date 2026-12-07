@@ -20,7 +20,7 @@ describe('ContentPublisherService media publication', () => {
         }]),
       },
       company_assets: {
-        findFirst: jest.fn().mockResolvedValue({ id: 19, is_public: assetPublic }),
+        findFirst: jest.fn().mockResolvedValue({ id: 19, is_public: assetPublic, file_type: 'image', mime_type: 'image/jpeg' }),
         update: jest.fn().mockResolvedValue({}),
       },
     }
@@ -53,6 +53,15 @@ describe('ContentPublisherService media publication', () => {
   it('does not revoke assets that were public before a failed retry', async () => {
     const { service, prisma } = buildService({ success: false, error: 'Graph API rejected the post' }, true)
     await expect(service.publish(4)).resolves.toBe('failed')
+    expect(prisma.company_assets.update).not.toHaveBeenCalled()
+  })
+  it('will not publish a PDF or foreign/unregistered media', async () => {
+    const { service, prisma, graph } = buildService({ success: true, data: { post_id: 'test' } })
+    prisma.company_assets.findFirst.mockResolvedValue({ id: 19, is_public: false, file_type: 'pdf', mime_type: 'application/pdf' })
+    await expect(service.publish(4)).resolves.toBe('failed')
+    prisma.company_assets.findFirst.mockResolvedValue(null)
+    await expect(service.publish(4)).resolves.toBe('failed')
+    expect(graph.publishPagePost).not.toHaveBeenCalled()
     expect(prisma.company_assets.update).not.toHaveBeenCalled()
   })
 })

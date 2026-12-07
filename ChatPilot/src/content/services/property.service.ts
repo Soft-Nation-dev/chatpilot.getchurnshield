@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common'
+import { Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common'
 import { ConfigsService } from 'src/config/config.service'
-import { createSignedMediaUrl } from 'src/common/media-access'
+import { trustedMediaUrl, trySignCompanyMedia } from 'src/common/trusted-media'
 import { PrismaService } from 'src/prisma/prisma.service'
 import { UpsertPropertyDto } from '../dto/property.dto'
 
@@ -28,6 +28,7 @@ export class PropertyService {
   }
 
   async create(companyId: number, dto: UpsertPropertyDto) {
+    await this.assertOwnedMedia(companyId, dto)
     const property = await this.prisma.properties.create({
       data: { company_id: companyId, ...this.toData(dto) },
     })
@@ -36,6 +37,7 @@ export class PropertyService {
 
   async update(companyId: number, propertyId: number, dto: UpsertPropertyDto) {
     await this.detail(companyId, propertyId)
+    await this.assertOwnedMedia(companyId, dto)
     const property = await this.prisma.properties.update({
       where: { id: propertyId },
       data: this.toData(dto),
@@ -49,10 +51,40 @@ export class PropertyService {
     return { deleted: true }
   }
 
-  private withPreviewUrls<T extends { image_urls?: string | null }>(property: T) {
-    const urls = (property.image_urls || '').split(',').map(url => url.trim()).filter(Boolean)
+  private withPreviewUrls<T extends { company_id: number; image_urls?: string | null }>(property: T) {
+    const urls = this.mediaUrls(property.image_urls)
     const secret = this.configsService?.chatPilotApiKey
-    return { ...property, preview_image_urls: urls.map(url => createSignedMediaUrl(url, secret)) }
+    const previews = urls.flatMap(url => {
+      const preview = trySignCompanyMedia(url, property.company_id, secret)
+      return preview ? [preview] : []
+    })
+    return { ...property, preview_image_urls: previews }
+  }
+
+  private mediaUrls(value?: string | null): string[] {
+    if (!value) return []
+    try {
+      const parsed = JSON.parse(value)
+      if (Array.isArray(parsed)) return parsed.filter((url): url is string => typeof url === 'string')
+    } catch {}
+    return value.split(/[\n,]/).map(url => url.trim()).filter(Boolean)
+  }
+
+  private async assertOwnedMedia(companyId: number, dto: UpsertPropertyDto) {
+    const images = [...new Set(this.mediaUrls(dto.image_urls))]
+    const videos = dto.video_url ? [dto.video_url] : []
+    const urls = [...images, ...videos]
+    if (!urls.length) return
+    if (urls.length > 50) throw new UnprocessableEntityException('Too many property media items')
+    for (const url of urls) trustedMediaUrl(url, companyId)
+    const assets = await this.prisma.company_assets.findMany({
+      where: { company_id: companyId, file_url: { in: urls } },
+      select: { file_url: true, file_type: true },
+    })
+    if (images.some(url => !assets.some(asset => asset.file_url === url && asset.file_type === 'image')) ||
+        videos.some(url => !assets.some(asset => asset.file_url === url && asset.file_type === 'video'))) {
+      throw new UnprocessableEntityException('Select media from your company media library')
+    }
   }
 
   private toData(dto: UpsertPropertyDto) {

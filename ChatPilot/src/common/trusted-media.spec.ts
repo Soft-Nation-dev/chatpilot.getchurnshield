@@ -1,4 +1,4 @@
-import { trustedMediaUrl, readTrustedMedia } from './trusted-media'
+import { trustedMediaUrl, readTrustedMedia, signCompanyMedia, trySignCompanyMedia } from './trusted-media'
 
 describe('trusted company media', () => {
   const saved = { ...process.env }
@@ -25,5 +25,10 @@ describe('trusted company media', () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(new Uint8Array(10)))
     await expect(readTrustedMedia('https://media.example.test/media/companies/7/house.pdf', 'test-only', 5, 1000, 7)).rejects.toThrow('size limit')
     expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ redirect: 'error' }))
+  })
+  it('cannot sign another tenant’s media key', () => {
+    expect(trySignCompanyMedia('https://media.example.test/media/companies/8/private.pdf', 7, 'test-only')).toBeNull()
+    expect(trySignCompanyMedia('https://untrusted.example.test/media/companies/7/private.pdf', 7, 'test-only')).toBeNull()
+    expect(new URL(signCompanyMedia('https://media.example.test/media/companies/7/private.pdf', 7, 'test-only')).searchParams.get('sig')).toBeTruthy()
   })
 })

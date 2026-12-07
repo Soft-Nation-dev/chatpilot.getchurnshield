@@ -1,5 +1,6 @@
 import {
   Body,
+  ForbiddenException,
   Controller,
   Delete,
   Get,
@@ -60,6 +61,7 @@ export class ContentController {
     @Param('companyId', ParseIntPipe) companyId: number,
     @Body() dto: UpdateContentAutomationDto,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     return this.automation.updateSettings(companyId, dto)
   }
@@ -70,6 +72,7 @@ export class ContentController {
     @Request() req: any,
     @Param('companyId', ParseIntPipe) companyId: number,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     return this.automation.planCompany(companyId, true)
   }
@@ -227,7 +230,7 @@ export class ContentController {
       topic: dto.topic ?? null,
       scheduledAt: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
       platforms: dto.platforms ?? null,
-      autoApprove: dto.auto_approve ?? false,
+      autoApprove: false,
     })
   }
 
@@ -240,7 +243,7 @@ export class ContentController {
   ) {
     await this.companyAccess.assertAccess(req.user, companyId)
     const posts = await this.generator.generateBatch(companyId, dto.count, {
-      autoApprove: dto.auto_approve ?? false,
+      autoApprove: false,
     })
     return { created: posts.length, posts }
   }
@@ -253,6 +256,7 @@ export class ContentController {
     @Param('postId', ParseIntPipe) postId: number,
     @Body() dto: UpdateContentPostDto,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     await this.requirePost(companyId, postId)
 
@@ -278,8 +282,14 @@ export class ContentController {
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('postId', ParseIntPipe) postId: number,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     await this.requirePost(companyId, postId)
+    // The authorized Publish Now action is explicit approval of a draft.
+    await this.prisma.content_posts.updateMany({
+      where: { id: postId, company_id: companyId, status: { in: ['draft', 'failed'] } },
+      data: { status: 'approved' },
+    })
     const action = await this.publisher.publish(postId)
     return { action }
   }
@@ -291,6 +301,7 @@ export class ContentController {
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('postId', ParseIntPipe) postId: number,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     await this.requirePost(companyId, postId)
     await this.prisma.content_posts.delete({ where: { id: postId } })

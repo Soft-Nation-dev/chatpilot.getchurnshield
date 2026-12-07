@@ -42,7 +42,7 @@ async function resolveMediaAccess(request: Request, key: string, contentType?: s
     const response = await fetch(`${API_BASE_URL}/companies/media-access?${query.toString()}`, { cache: 'no-store' })
     if (!response.ok) return { allowed: false, is_public: false }
     const result = (await response.json()) as MediaAccess
-    return { allowed: result?.allowed === true, is_public: result?.is_public === true }
+    return { allowed: result?.allowed === true && (!isPdf || Boolean(sig && exp)), is_public: !isPdf && result?.is_public === true }
   } catch {
     return { allowed: false, is_public: false }
   }

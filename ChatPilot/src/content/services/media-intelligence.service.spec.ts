@@ -8,14 +8,14 @@ describe('MediaIntelligenceService document extraction', () => {
           id: 12,
           company_id: 6,
           file_name: 'lekki-brochure.pdf',
-          file_url: 'https://cdn.test/lekki-brochure.pdf',
+          file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/lekki-brochure.pdf',
           mime_type: 'application/pdf',
           description: 'Lekki listings',
           property_extracted_at: null,
         }),
         findMany: jest.fn().mockResolvedValue([
           {
-            file_url: 'https://cdn.test/duplex.jpg',
+            file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/duplex.jpg',
             file_name: 'duplex.jpg',
             description: 'Image extracted from brochure',
             ai_summary: null,
@@ -60,6 +60,7 @@ describe('MediaIntelligenceService document extraction', () => {
       prisma,
       aiRouting,
       notifications,
+      { chatPilotApiKey: 'unit-test-media-key' } as any,
     )
     jest
       .spyOn(service as any, 'extractPdfText')
@@ -72,7 +73,7 @@ describe('MediaIntelligenceService document extraction', () => {
       data: expect.objectContaining({
         company_id: 6,
         title: '4-Bedroom Fully Detached Duplex',
-        image_urls: 'https://cdn.test/duplex.jpg',
+        image_urls: 'https://chatpilot.trygetchurnshield.com/media/companies/6/duplex.jpg',
         source_asset_id: 12,
         source_fingerprint: expect.any(String),
       }),
@@ -88,7 +89,7 @@ describe('MediaIntelligenceService document extraction', () => {
 
   it('uses extracted images for a scanned PDF instead of sending the raw PDF', async () => {
     const extractedImage = {
-      file_url: 'https://cdn.test/scanned-page.jpg',
+      file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/scanned-page.jpg',
       file_name: 'scanned-page.jpg',
       mime_type: 'image/jpeg',
       description: 'Page extracted from brochure',
@@ -101,7 +102,7 @@ describe('MediaIntelligenceService document extraction', () => {
           id: 19,
           company_id: 6,
           file_name: 'scanned-brochure.pdf',
-          file_url: 'https://cdn.test/scanned-brochure.pdf',
+          file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/scanned-brochure.pdf',
           mime_type: 'application/pdf',
           description: null,
           property_extracted_at: null,
@@ -124,6 +125,7 @@ describe('MediaIntelligenceService document extraction', () => {
       prisma,
       aiRouting,
       notifications,
+      { chatPilotApiKey: 'unit-test-media-key' } as any,
     )
     jest.spyOn(service as any, 'extractPdfText').mockResolvedValue(null)
 
@@ -149,7 +151,7 @@ describe('MediaIntelligenceService document extraction', () => {
 
   it('uses page OCR text for deterministic image mapping without a vision request', async () => {
     const page = {
-      file_url: 'https://cdn.test/page-1.jpg',
+      file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/page-1.jpg',
       file_name: 'brochure-page-1.jpg',
       mime_type: 'image/jpeg',
       description:
@@ -163,7 +165,7 @@ describe('MediaIntelligenceService document extraction', () => {
           id: 31,
           company_id: 6,
           file_name: 'brochure.pdf',
-          file_url: 'https://cdn.test/brochure.pdf',
+          file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/brochure.pdf',
           description: null,
           property_extracted_at: null,
         }),
@@ -193,7 +195,7 @@ describe('MediaIntelligenceService document extraction', () => {
     } as any
     const service = new MediaIntelligenceService(prisma, aiRouting, {
       create: jest.fn(),
-    } as any)
+    } as any, { chatPilotApiKey: 'unit-test-media-key' } as any)
     jest.spyOn(service as any, 'extractPdfText').mockResolvedValue(null)
 
     await service.indexDocument(31)
@@ -230,8 +232,8 @@ describe('MediaIntelligenceService document extraction', () => {
       {} as any,
     )
     const children = [
-      { file_url: 'https://cdn.test/one.jpg', file_name: 'one.jpg' },
-      { file_url: 'https://cdn.test/two.jpg', file_name: 'two.jpg' },
+      { file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/one.jpg', file_name: 'one.jpg' },
+      { file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/two.jpg', file_name: 'two.jpg' },
     ].map(item => ({
       ...item,
       description: null,
@@ -246,7 +248,7 @@ describe('MediaIntelligenceService document extraction', () => {
       1,
     )
 
-    expect(selected).toEqual(['https://cdn.test/two.jpg'])
+    expect(selected).toEqual(['https://chatpilot.trygetchurnshield.com/media/companies/6/two.jpg'])
   })
 
   it('does not deduplicate generic titles without corroborating facts', () => {

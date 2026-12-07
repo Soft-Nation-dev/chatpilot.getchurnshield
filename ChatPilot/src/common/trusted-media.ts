@@ -1,4 +1,5 @@
 import { UnprocessableEntityException } from '@nestjs/common'
+import { createSignedMediaUrl } from './media-access'
 
 // Only operator-configured origins may receive internal media credentials.
 // A tenant-supplied URL is never used as an origin or a redirect target.
@@ -64,4 +65,15 @@ export async function readTrustedMedia(raw: string, secret: string | undefined,
     await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
+}
+
+/** Only sign company-owned keys on operator-configured origins. */
+export function signCompanyMedia(raw: string, companyId: number, secret: string | undefined): string {
+  const url = trustedMediaUrl(raw, companyId)
+  if (!secret) throw new UnprocessableEntityException('Media signing is unavailable')
+  return createSignedMediaUrl(url.toString(), secret)
+}
+
+export function trySignCompanyMedia(raw: string, companyId: number, secret: string | undefined): string | null {
+  try { return signCompanyMedia(raw, companyId, secret) } catch { return null }
 }

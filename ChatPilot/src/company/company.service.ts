@@ -18,12 +18,12 @@ import { StorageService } from 'src/utils/services/storage.service'
 import { AiRoutingService } from 'src/ai-routing/ai-routing.service'
 import { AiWorkload } from 'src/ai-routing/ai-routing.types'
 import { decryptMessagesInPlace } from 'src/common/crypto/message-crypto'
-import { createSignedMediaUrl, verifyInternalServiceKey, verifySignedMediaKey } from 'src/common/media-access'
+import { verifyInternalServiceKey, verifySignedMediaKey } from 'src/common/media-access'
 import {
   decryptContactFields,
   decryptContactsInPlace,
 } from 'src/common/crypto/contact-crypto'
-import { trustedMediaUrl, readTrustedMedia } from 'src/common/trusted-media'
+import { trustedMediaUrl, readTrustedMedia, trySignCompanyMedia } from 'src/common/trusted-media'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -711,7 +711,8 @@ Generate ONLY the system prompt text, no explanations.`,
     signature?: string,
     serviceKey?: string,
   ): Promise<{ allowed: boolean; is_public: boolean }> {
-    const match = /^(?:companies|uploads\/company-assets)\/(\d+)\/[^/]+$/.exec(key || '')
+    const match = /^(?:companies|uploads\/company-assets)\/(\d+)\/[A-Za-z0-9._-]+$/.exec(key || '')
+    if (key?.includes('..')) return { allowed: false, is_public: false }
     if (!match) return { allowed: false, is_public: false }
     const companyId = Number(match[1])
     if (!Number.isSafeInteger(companyId) || companyId <= 0) {
@@ -722,10 +723,12 @@ Generate ONLY the system prompt text, no explanations.`,
         company_id: companyId,
         OR: [{ source_ref: key }, { file_url: { endsWith: key } }],
       },
-      select: { id: true, is_public: true },
+      select: { id: true, is_public: true, file_type: true, mime_type: true },
     })
     if (!asset) return { allowed: false, is_public: false }
-    if (asset.is_public) return { allowed: true, is_public: true }
+    const isDocument = /\.pdf$/i.test(key) || asset.file_type === 'pdf' ||
+      asset.mime_type?.toLowerCase() === 'application/pdf'
+    if (asset.is_public && !isDocument) return { allowed: true, is_public: true }
     const secret = this.configsService?.chatPilotApiKey
     return {
       allowed:
@@ -745,12 +748,14 @@ Generate ONLY the system prompt text, no explanations.`,
     const secret = this.configsService?.chatPilotApiKey
     return {
       preview_urls: Object.fromEntries(
-        assets.map(asset => [
-          asset.file_url,
-          createSignedMediaUrl(asset.file_url, secret),
-        ]),
+        assets.flatMap(asset => {
+          const preview = trySignCompanyMedia(asset.file_url, companyId, secret)
+          return preview ? [[asset.file_url, preview]] : []
+        }),
       ),
-      public_urls: assets.filter(asset => asset.is_public).map(asset => asset.file_url),
+      public_urls: assets.filter(asset => asset.is_public &&
+        !/\.pdf$/i.test(asset.file_url) &&
+        trySignCompanyMedia(asset.file_url, companyId, secret)).map(asset => asset.file_url),
     }
   }
 
@@ -1169,7 +1174,7 @@ Generate ONLY the system prompt text, no explanations.`,
     const secret = this.configsService?.chatPilotApiKey
     return assets.map(asset => ({
       ...asset,
-      preview_url: createSignedMediaUrl(asset.file_url, secret),
+      preview_url: trySignCompanyMedia(asset.file_url, companyId, secret),
     }))
   }
 

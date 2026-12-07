@@ -3,6 +3,9 @@ import { createSignedMediaUrl } from 'src/common/media-access'
 
 describe('CompanyService private media access', () => {
   const secret = 'unit-test-media-secret'
+  const previousFrontend = process.env.FRONTEND_URL
+  beforeEach(() => { process.env.FRONTEND_URL = 'https://cdn.example.test' })
+  afterEach(() => { if (previousFrontend === undefined) delete process.env.FRONTEND_URL; else process.env.FRONTEND_URL = previousFrontend })
   const buildService = (asset: any = { id: 1, is_public: false }) => {
     const prisma = {
       company_assets: {
@@ -67,5 +70,16 @@ describe('CompanyService private media access', () => {
     const { service, storage } = buildService()
     await expect(service.uploadAsset(7, { originalname: 'property-brochure.pdf', mimetype: 'application/pdf', buffer: Buffer.from('not-a-real-pdf') } as any)).rejects.toThrow('private media library')
     expect(storage.uploadCompanyAsset).not.toHaveBeenCalled()
+  })
+  it('keeps PDFs private even if a legacy publication flag is true', async () => {
+    const { service } = buildService({ id: 1, is_public: true, file_type: 'pdf' })
+    await expect(service.canAccessMedia('companies/7/house.pdf')).resolves.toEqual({ allowed: false, is_public: false })
+  })
+
+  it('does not sign a foreign tenant URL even if legacy asset metadata is incorrect', async () => {
+    const { service, prisma } = buildService()
+    const url = 'https://cdn.example.test/media/companies/8/private.pdf'
+    prisma.company_assets.findMany.mockResolvedValue([{ file_url: url, is_public: false }])
+    await expect(service.createPreviewUrls(7, [url])).resolves.toEqual({ preview_urls: {}, public_urls: [] })
   })
 })

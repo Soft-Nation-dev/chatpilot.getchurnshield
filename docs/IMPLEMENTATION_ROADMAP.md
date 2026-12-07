@@ -60,7 +60,7 @@
 - [x] Remove insecure default Bull Board credentials; fail closed when credentials are missing and compare credentials safely.
 - [x] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
 - [ ] Apply contact-phone redaction consistently. Agent default grant reversed; retain explicit owner permission. Verify all API responses, including legacy leads and message metadata.
-- [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; require explicit publication for marketing assets.
+- [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; tenant-bound media signatures, same-company property references, PDF publication denial and authorized explicit marketing publication implemented; fresh CI and real R2/VPS smoke tests pending.
 - [ ] Validate and constrain remote media fetches: PDF and WB outbound media downloads now require configured media origins, no redirects and bounded sizes; remaining AI media-fetch paths require review and production-equivalent smoke tests.
 - [ ] Add regression tests for unauthorized, cross-company and allowed same-company access.
 
@@ -187,3 +187,4 @@
 | 2026-12-07 | Batch 1 phone-policy reversal and privilege boundaries | PR #1 | Prior head 2adc0f8 CI passed; fresh CI required | Default deny for agents; no blanket database grant; sensitive company operations role-restricted; OAuth owner revalidation and token binding implemented |
 | 2026-12-07 | Tenant media and legacy leads | PR #1 | New CI required | Configured origin and company path checks, bounded PDF fetch, scoped legacy lead history/mutations, default-off cold outreach, chat sender redaction |
 | 2026-12-07 | Bidirectional gateway auth and outbound media | PR #1 | New CI required | WB routes require service auth, authenticated health check, media allowlist and redirect/size limits; deploy preflight checks configuration before migration |
+| 2026-12-07 | Tenant-bound signing and publication | PR #1 | New CI required | Property/media signatures restricted to tenant paths, source PDFs cannot become public, content publisher requires owned registered images, privileged publication restricted |
