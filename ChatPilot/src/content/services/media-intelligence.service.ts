@@ -345,6 +345,11 @@ export class MediaIntelligenceService {
       return document.extracted_property_count
     }
 
+    await this.prisma.company_assets.update({
+      where: { id: document.id },
+      data: { property_extraction_status: 'processing', property_extraction_error: null },
+    })
+    try {
     const documentText = await this.extractPdfText(document.file_url, document.company_id)
     const documentImages = await this.prisma.company_assets.findMany({
       where: {
@@ -357,13 +362,10 @@ export class MediaIntelligenceService {
       take: 20,
     })
 
-    // Cloudflare Workers AI does not accept application/pdf file parts. For
-    // scanned brochures, use the page/embedded images extracted at upload
-    // time. If neither text nor images are available, finish cleanly instead
-    // of repeatedly sending an unsupported raw PDF every hour.
+    // A PDF with no readable text and no extracted page images indicates an
+    // extraction failure, not a successfully indexed document.
     if (!documentText && !documentImages.length) {
-      await this.completeDocumentIndex(document, 0, notify)
-      return 0
+      throw new Error('PDF extraction produced no usable text or page images')
     }
 
     const extracted: ExtractedProperty[] = []
@@ -456,6 +458,17 @@ export class MediaIntelligenceService {
     await this.reconcileCompanyProperties(document.company_id)
     await this.completeDocumentIndex(document, saved, notify)
     return saved
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'PDF extraction failed'
+      await this.prisma.company_assets.update({
+        where: { id: document.id },
+        data: {
+          property_extraction_status: 'failed',
+          property_extraction_error: message.slice(0, 1000),
+        },
+      })
+      throw error
+    }
   }
 
   private async completeDocumentIndex(
