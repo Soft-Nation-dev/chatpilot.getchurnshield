@@ -61,56 +61,39 @@ export class ContentPublisherService {
 
     const message = [post.caption, post.hashtags].filter(Boolean).join('\n\n')
     const imageUrl = this.firstImage(post.image_urls)
-
+    const mediaAsset = imageUrl
+      ? await this.prisma.company_assets.findFirst({
+          where: { company_id: post.company_id, file_url: imageUrl },
+          select: { id: true, is_public: true },
+        })
+      : null
+    const mediaWasPublic = Boolean(mediaAsset?.is_public)
+    if (mediaAsset && !mediaWasPublic) {
+      await this.prisma.company_assets.update({
+        where: { id: mediaAsset.id },
+        data: { is_public: true, published_at: new Date() },
+      })
+    }
     const errors: string[] = []
     let fbPostId: string | null = post.fb_post_id
     let igPostId: string | null = post.ig_post_id
 
-    if (wantsFacebook && !fbPostId) {
-      const account = accounts.find(
-        a => a.platform === SOCIAL_PLATFORM.FACEBOOK,
-      )
-      if (account) {
-        const result = await this.graph.publishPagePost(
-          account.page_id || account.external_id,
-          message,
-          imageUrl,
-          this.socialAccountService.token(account),
+    try {
+      if (wantsFacebook && !fbPostId) {
+        const account = accounts.find(
+          a => a.platform === SOCIAL_PLATFORM.FACEBOOK,
         )
-        if (result.success) {
-          fbPostId = result.data?.post_id ?? result.data?.id ?? null
-        } else {
-          errors.push(`facebook: ${result.error}`)
-          if (result.isAuthError) {
-            await this.socialAccountService.deactivate(
-              account.id,
-              result.error ?? 'oauth error',
-            )
-          }
-        }
-      } else {
-        errors.push('facebook: no connected account')
-      }
-    }
-
-    if (wantsInstagram && !igPostId) {
-      const account = accounts.find(
-        a => a.platform === SOCIAL_PLATFORM.INSTAGRAM,
-      )
-      if (account) {
-        if (!imageUrl) {
-          errors.push('instagram: an image is required')
-        } else {
-          const result = await this.graph.publishInstagramPost(
-            account.ig_user_id || account.external_id,
+        if (account) {
+          const result = await this.graph.publishPagePost(
+            account.page_id || account.external_id,
             message,
             imageUrl,
             this.socialAccountService.token(account),
           )
           if (result.success) {
-            igPostId = result.data?.id ?? null
+            fbPostId = result.data?.post_id ?? result.data?.id ?? null
           } else {
-            errors.push(`instagram: ${result.error}`)
+            errors.push(`facebook: ${result.error}`)
             if (result.isAuthError) {
               await this.socialAccountService.deactivate(
                 account.id,
@@ -118,13 +101,53 @@ export class ContentPublisherService {
               )
             }
           }
+        } else {
+          errors.push('facebook: no connected account')
         }
-      } else {
-        errors.push('instagram: no connected account')
       }
+
+      if (wantsInstagram && !igPostId) {
+        const account = accounts.find(
+          a => a.platform === SOCIAL_PLATFORM.INSTAGRAM,
+        )
+        if (account) {
+          if (!imageUrl) {
+            errors.push('instagram: an image is required')
+          } else {
+            const result = await this.graph.publishInstagramPost(
+              account.ig_user_id || account.external_id,
+              message,
+              imageUrl,
+              this.socialAccountService.token(account),
+            )
+            if (result.success) {
+              igPostId = result.data?.id ?? null
+            } else {
+              errors.push(`instagram: ${result.error}`)
+              if (result.isAuthError) {
+                await this.socialAccountService.deactivate(
+                  account.id,
+                  result.error ?? 'oauth error',
+                )
+              }
+            }
+          }
+        } else {
+          errors.push('instagram: no connected account')
+        }
+      }
+
+    } catch (error) {
+      if (mediaAsset && !mediaWasPublic) {
+        await this.prisma.company_assets.update({ where: { id: mediaAsset.id }, data: { is_public: false, published_at: null } })
+      }
+      throw error
     }
 
     if (!fbPostId && !igPostId) {
+      if (mediaAsset && !mediaWasPublic) {
+        await this.prisma.company_assets.update({ where: { id: mediaAsset.id }, data: { is_public: false, published_at: null } })
+      }
       await this.fail(
         postId,
         errors.join(' | ') || 'no platform published',

@@ -6,6 +6,7 @@ import { NestExpressApplication } from '@nestjs/platform-express'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { AppModule } from './app.module'
+import { CompanyService } from './company/company.service'
 import { ValidationPipe } from '@nestjs/common'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 
@@ -38,12 +39,23 @@ async function bootstrap() {
 
   const uploadsDir = resolve(process.env.UPLOADS_DIR || '/app/uploads')
   mkdirSync(uploadsDir, { recursive: true })
-  app.use('/uploads/company-assets', (req: any, res: any, next: any) => {
-    const requestedPath = decodeURIComponent(String(req.path || '')).toLowerCase()
-    if (/\.(pdf|docx?|xlsx?|pptx?)$/.test(requestedPath)) {
+  const companyService = app.get(CompanyService)
+  app.use('/uploads/company-assets', async (req: any, res: any, next: any) => {
+    try {
+      const relativePath = decodeURIComponent(String(req.path || '')).replace(/^\/+/, '')
+      const key = `uploads/company-assets/${relativePath}`
+      const access = await companyService.canAccessMedia(
+        key,
+        String(req.query?.exp || ''),
+        String(req.query?.sig || ''),
+        String(req.headers?.['chatpilot-api-key'] || ''),
+      )
+      if (!access.allowed) return res.sendStatus(404)
+      if (!access.is_public) res.setHeader('Cache-Control', 'private, no-store')
+      return next()
+    } catch {
       return res.sendStatus(404)
     }
-    return next()
   })
   app.useStaticAssets(uploadsDir, { prefix: '/uploads/' })
 

@@ -6,6 +6,7 @@ import {
   Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
+  ConflictException,
 } from '@nestjs/common'
 import { PrismaService } from 'src/prisma/prisma.service'
 import { ConfigsService } from 'src/config/config.service'
@@ -17,6 +18,7 @@ import { StorageService } from 'src/utils/services/storage.service'
 import { AiRoutingService } from 'src/ai-routing/ai-routing.service'
 import { AiWorkload } from 'src/ai-routing/ai-routing.types'
 import { decryptMessagesInPlace } from 'src/common/crypto/message-crypto'
+import { createSignedMediaUrl, verifyInternalServiceKey, verifySignedMediaKey } from 'src/common/media-access'
 import {
   decryptContactFields,
   decryptContactsInPlace,
@@ -702,6 +704,55 @@ Generate ONLY the system prompt text, no explanations.`,
     return Boolean(asset)
   }
 
+  async canAccessMedia(
+    key: string,
+    expiresAt?: string,
+    signature?: string,
+    serviceKey?: string,
+  ): Promise<{ allowed: boolean; is_public: boolean }> {
+    const match = /^(?:companies|uploads\\/company-assets)\\/(\\d+)\\/[^/]+$/.exec(key || '')
+    if (!match) return { allowed: false, is_public: false }
+    const companyId = Number(match[1])
+    if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+      return { allowed: false, is_public: false }
+    }
+    const asset = await this.prisma.company_assets.findFirst({
+      where: {
+        company_id: companyId,
+        OR: [{ source_ref: key }, { file_url: { endsWith: key } }],
+      },
+      select: { id: true, is_public: true },
+    })
+    if (!asset) return { allowed: false, is_public: false }
+    if (asset.is_public) return { allowed: true, is_public: true }
+    const secret = this.configsService?.chatPilotApiKey
+    return {
+      allowed:
+        verifyInternalServiceKey(serviceKey, secret) ||
+        verifySignedMediaKey(key, expiresAt, signature, secret),
+      is_public: false,
+    }
+  }
+
+  async createPreviewUrls(companyId: number, urls: string[]) {
+    const uniqueUrls = [...new Set((urls || []).filter(Boolean))].slice(0, 100)
+    if (!uniqueUrls.length) return { preview_urls: {}, public_urls: [] }
+    const assets = await this.prisma.company_assets.findMany({
+      where: { company_id: companyId, file_url: { in: uniqueUrls } },
+      select: { file_url: true, is_public: true },
+    })
+    const secret = this.configsService?.chatPilotApiKey
+    return {
+      preview_urls: Object.fromEntries(
+        assets.map(asset => [
+          asset.file_url,
+          createSignedMediaUrl(asset.file_url, secret),
+        ]),
+      ),
+      public_urls: assets.filter(asset => asset.is_public).map(asset => asset.file_url),
+    }
+  }
+
   async registerExternalMedia(
     companyId: number,
     input: {
@@ -804,6 +855,19 @@ Generate ONLY the system prompt text, no explanations.`,
   }
 
   async unregisterExternalMedia(companyId: number, url: string) {
+    const asset = await this.prisma.company_assets.findFirst({
+      where: {
+        company_id: companyId,
+        file_url: url,
+        source: 'media-library',
+      },
+      select: { id: true, is_public: true },
+    })
+    if (asset?.is_public) {
+      throw new ConflictException(
+        'This asset has been published and cannot be deleted while a public post may reference it.',
+      )
+    }
     const deleted = await this.prisma.company_assets.deleteMany({
       where: {
         company_id: companyId,
@@ -1131,10 +1195,15 @@ Generate ONLY the system prompt text, no explanations.`,
   }
 
   async getAssets(companyId: number) {
-    return this.prisma.company_assets.findMany({
+    const assets = await this.prisma.company_assets.findMany({
       where: { company_id: companyId },
       orderBy: { created_at: 'desc' },
     })
+    const secret = this.configsService?.chatPilotApiKey
+    return assets.map(asset => ({
+      ...asset,
+      preview_url: createSignedMediaUrl(asset.file_url, secret),
+    }))
   }
 
   async deleteAsset(companyId: number, assetId: number) {

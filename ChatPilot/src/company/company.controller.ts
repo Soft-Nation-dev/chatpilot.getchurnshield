@@ -70,6 +70,29 @@ export class CompanyController {
   createCompany(@Body() createWebhookDto: CreateCompanyDto) {
     return this.companyService.createCompany(createWebhookDto)
   }
+  @Get('media-access')
+  async mediaAccess(
+    @Query('key') key: string,
+    @Query('exp') expiresAt?: string,
+    @Query('sig') signature?: string,
+  ) {
+    return this.companyService.canAccessMedia(key, expiresAt, signature)
+  }
+
+  @Post(':id/assets/preview-urls')
+  @UseGuards(JwtAuthGuard)
+  async createAssetPreviewUrls(
+    @Request() req: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { urls?: string[] },
+  ) {
+    await this.verifyOwnership(req.user.userId, id)
+    return this.companyService.createPreviewUrls(
+      id,
+      Array.isArray(body?.urls) ? body.urls : [],
+    )
+  }
+
   @ApiHeader({
     name: 'chatPilot-api-key',
     description: 'Shared internal service credential',

@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigsService } from 'src/config/config.service'
+import { createSignedMediaUrl } from 'src/common/media-access'
 import { addDays } from 'date-fns'
 import { AiRoutingService } from 'src/ai-routing/ai-routing.service'
 import { AiWorkload } from 'src/ai-routing/ai-routing.types'
@@ -288,7 +289,7 @@ export class MediaIntelligenceService {
                 },
                 {
                   type: 'file',
-                  data: new URL(asset.file_url),
+                  data: new URL(createSignedMediaUrl(asset.file_url, this.configsService?.chatPilotApiKey)),
                   mediaType:
                     asset.mime_type ||
                     (asset.file_type === 'pdf'
@@ -395,7 +396,7 @@ export class MediaIntelligenceService {
                       },
                       {
                         type: 'file' as const,
-                        data: new URL(batch[0].file_url),
+                        data: new URL(createSignedMediaUrl(batch[0].file_url, this.configsService?.chatPilotApiKey)),
                         mediaType: batch[0].mime_type || 'image/jpeg',
                       },
                     ],
