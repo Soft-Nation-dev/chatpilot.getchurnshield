@@ -48,7 +48,7 @@ describe('AiRoutingService tool recovery', () => {
       { book_appointment: { execute } },
       executions,
       cache,
-    )
+    ) as any
 
     const [first, second] = await Promise.all([
       wrapped.book_appointment.execute({ date: '2026-12-08T10:00:00Z' }, {}),
