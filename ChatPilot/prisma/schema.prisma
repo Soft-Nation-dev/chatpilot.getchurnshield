@@ -297,6 +297,8 @@ model company_assets {
   ai_tags                  String?
   indexed_at               DateTime? @db.Timestamptz(6)
   property_extracted_at    DateTime? @db.Timestamptz(6)
+  property_extraction_status String  @default("pending") @db.VarChar(20)
+  property_extraction_error String?
   extracted_property_count Int       @default(0)
   last_used_at             DateTime? @db.Timestamptz(6)
   use_count                Int       @default(0)
@@ -307,6 +309,7 @@ model company_assets {
   @@index([company_id])
   @@index([company_id, is_public])
   @@index([company_id, file_type, indexed_at])
+  @@index([company_id, property_extraction_status])
   @@index([company_id, last_used_at])
 }
 
