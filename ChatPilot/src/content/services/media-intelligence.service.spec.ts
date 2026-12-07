@@ -83,7 +83,48 @@ describe('MediaIntelligenceService document extraction', () => {
       data: expect.objectContaining({
         property_extracted_at: expect.any(Date),
         extracted_property_count: 1,
+        property_extraction_status: 'completed',
+        property_extraction_error: null,
       }),
+    })
+  })
+
+  it('records extraction failure when a PDF yields neither text nor page images', async () => {
+    const prisma = {
+      company_assets: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 52,
+          company_id: 6,
+          file_name: 'unreadable.pdf',
+          file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/unreadable.pdf',
+          property_extracted_at: null,
+          extracted_property_count: 0,
+        }),
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    } as any
+    const service = new MediaIntelligenceService(
+      prisma,
+      {} as any,
+      { create: jest.fn() } as any,
+      { chatPilotApiKey: 'unit-test-media-key' } as any,
+    )
+    jest.spyOn(service as any, 'extractPdfText').mockResolvedValue(null)
+
+    await expect(service.indexDocument(52)).rejects.toThrow(
+      'PDF extraction produced no usable text or page images',
+    )
+    expect(prisma.company_assets.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 52 },
+      data: { property_extraction_status: 'processing', property_extraction_error: null },
+    })
+    expect(prisma.company_assets.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 52 },
+      data: {
+        property_extraction_status: 'failed',
+        property_extraction_error: 'PDF extraction produced no usable text or page images',
+      },
     })
   })
 
