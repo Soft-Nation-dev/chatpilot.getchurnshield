@@ -937,6 +937,10 @@ export class SessionManager implements OnModuleDestroy {
         try {
           // end() closes the transport without logging the WhatsApp account out.
           sock?.end?.(undefined)
+        } catch {
+          this.logger.warn(`[${id}] Socket close failed during shutdown.`)
+        }
+        try {
           await session.flushAuthState?.()
         } catch {
           this.logger.error(`[${id}] Failed to flush session state during shutdown.`)
