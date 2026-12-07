@@ -80,6 +80,19 @@ export class ConfigsService {
     return secret
   }
 
+  get otpHashSecret(): string {
+    const secret = this.configService.get<string>('App.otpHashSecret')
+    if (!secret || secret.length < 32) {
+      throw new Error('OTP_HASH_SECRET must contain at least 32 characters')
+    }
+    return secret
+  }
+
+  get otpDeliveryCompanyId(): number {
+    const id = Number(this.configService.get<number>('App.otpDeliveryCompanyId'))
+    return Number.isSafeInteger(id) && id > 0 ? id : 1
+  }
+
   get wbBaseUrl(): string {
     const url = this.configService.get<string>('App.wbBaseUrl')
     if (url === undefined) {
