@@ -110,15 +110,17 @@ Maintain the individual group records under `docs/implementation/` as work progr
 
 ## Batch 4 — WhatsApp gateway reliability (P1)
 
-- [ ] Remove fake pairing-code fallbacks and avoid logging real pairing codes or QR secrets.
-- [ ] Fix reconnection races, duplicate socket creation and stale socket cleanup.
-- [ ] Preserve valid auth state during temporary network failures.
-- [ ] Flush credentials and close sockets gracefully during shutdown.
+- [x] Remove fake pairing-code fallback generation and redact pairing-code/QR secrets from logs.
+- [x] Add per-session creation locking and one reconnect timer per session; broader stale-socket audit remains.
+- [ ] Verify valid auth state is preserved across temporary network failures with reconnect integration tests.
+- [x] Add auth-state flush and Nest-managed graceful shutdown without logging the WhatsApp account out.
 - [ ] Add message idempotency, retry/backoff and accurate delivery-state transitions.
 - [ ] Ensure failed sends are not recorded as successful.
 - [ ] Align supported media types and size limits between WB and ChatPilot.
 - [ ] Verify human takeover and AI reply processing cannot race.
-- [ ] Add gateway lifecycle and delivery regression tests.
+- [x] Add focused gateway lifecycle tests; full reconnect/delivery regression suite remains open.
+
+**Batch 4 status:** Partial lifecycle hardening is committed to `cloud-work`; fake pairing fallback removed, duplicate session creation guarded, reconnect timers deduplicated and graceful credential flush added. CI and controlled reconnect/restore verification remain open. Delivery idempotency and retry-state work is still outstanding. See `docs/implementation/04-whatsapp-gateway.md`.
 
 ## Batch 5 — Property Vault, PDF ingestion and media (P1)
 
@@ -209,3 +211,4 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 3 deployment guard and health checks | `22ed013` / `1c56971` / `536ad6b` / `07ab490` / `23f25ed` | Previous API/WB/frontend checks passed in 47821367518; new infrastructure CI pending | Added secret preflight before migration, Redis/API/WB health checks, healthy dependency gating and CI validation for shell scripts/Compose. Staging, backup/restore, rollback and monitoring remain open. |
 | 2026-12-07 | Group 3 release safety checkpoint | `979cafa` / `0d9d234` | CI pending | Added atomic extraction and application rollback attempt for WB/API/internal gateway health failures. DB migrations are not rolled back; test this only in staging before production use. |
 | 2026-12-07 | Group 3 CI validation | Run `47822399567` | API, WB, frontend and infrastructure jobs all passed | Shell syntax, Hostinger Compose validation, API tests/build, WB tests/build and frontend build passed. No live Hostinger deployment or restore test was performed. |
+| 2026-12-07 | Group 4 gateway lifecycle checkpoint | `3e91f2f` / `2783d68` / `f563885` / `622deab` / `f91158f` / `41c9713` | Latest CI pending | Removed fake pairing fallback, serialized session creation, deduplicated reconnect timers, added durable auth-state flush and Nest graceful shutdown, and added lifecycle tests. Delivery idempotency/retries and live reconnect validation remain open. |
