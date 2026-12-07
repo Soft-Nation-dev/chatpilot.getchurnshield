@@ -126,7 +126,18 @@ model auth_challenges {
   @@index([purpose, expires_at])
 }
 
+model outbound_send_receipts {
+  contact_id    Int
+  operation_key String @db.VarChar(150)
+  wb_id         String?
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  contact       contacts @relation(fields: [contact_id], references: [id], onDelete: Cascade)
+
+  @@id([contact_id, operation_key])
+}
+
 model contacts {
+  outbound_receipts outbound_send_receipts[]
   id                        Int                      @id(map: "poc_clinics_contacts_pkey") @default(autoincrement())
   created_at                DateTime?                @default(now()) @db.Timestamptz(6)
   updated_at                DateTime?                @default(now()) @db.Timestamptz(6)

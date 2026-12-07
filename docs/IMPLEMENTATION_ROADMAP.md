@@ -268,3 +268,6 @@ The integrated build at `844177f` passed all seven jobs in [run 47844061717](htt
 Run [47912740345](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/actions/runs/47912740345) reported zero critical production dependency findings in each application. API has 21 high and 35 moderate, WB has 5 high, and frontend has 4 moderate. High findings in framework and Prisma dependency chains remain release review items.
 
 | 2026-12-07 | Group 6 durable AI action receipts | cloud-work | CI pending | Reserve booking, cancellation and media actions by inbound message and canonical tool call across worker retries. Store completed results encrypted. Ambiguous outcomes require reconciliation. |
+
+| 2026-12-07 | Group 4 durable queued-send acknowledgement | cloud-work | CI pending | Reserve outbound operations across retries and atomically record acknowledgements and history. Uncertain sends require reconciliation. |
+| 2026-12-07 | Group 10 dependency compatibility | Run 47912740345 | Prisma generation failed on mismatched CLI/client | Align Prisma versions per application, upgrade adm-zip and remove the unused direct gateway link-preview dependency. Revalidate builds and dependency audits. |

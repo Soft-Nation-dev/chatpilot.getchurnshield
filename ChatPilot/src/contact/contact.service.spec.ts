@@ -46,6 +46,25 @@ describe('ContactService outbound delivery acknowledgement', () => {
     })
   })
 
+  it.each([['acknowledged', 'wamid-123'], ['uncertain', null]])(
+    'suppresses a second gateway call for an %s operation', async (_label, wbId) => {
+      const receipts = {
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ wb_id: wbId }),
+      }
+      const gateway = { sendMessage: jest.fn() }
+      const service = new ContactService({ outbound_send_receipts: receipts } as any, gateway as any)
+      const send = service.sendMessage(contact as any, 'Hello', undefined, undefined, undefined, 'reply:18:0')
+      if (wbId) await expect(send).resolves.toBeUndefined()
+      else await expect(send).rejects.toThrow('requires acknowledgement reconciliation')
+      expect(gateway.sendMessage).not.toHaveBeenCalled()
+      expect(receipts.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { contact_id_operation_key: { contact_id: 5, operation_key: 'reply:18:0' } },
+        select: { wb_id: true },
+      })
+    },
+  )
+
   it('does not persist a message when the WhatsApp gateway returns no message ID', async () => {
     const prisma = { messages: { create: jest.fn() } }
     const whatsBailey = { sendMessage: jest.fn().mockResolvedValue(null) }
@@ -64,6 +83,7 @@ describe('ContactService outbound delivery acknowledgement', () => {
     await service.sendMessage(contact as any, 'Hello')
 
     expect(prisma.messages.create).toHaveBeenCalledWith({
+      select: { id: true },
       data: expect.objectContaining({
         contact_id: 5,
         author_type: 'bot',

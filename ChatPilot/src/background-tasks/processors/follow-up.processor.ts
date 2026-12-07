@@ -189,10 +189,12 @@ export class FollowUpProcessor extends WorkerHost {
     }
 
     const contentParts = this.waFormattingService.splitMessage(text)
-    for (const part of contentParts) {
+    for (const [index, part] of contentParts.entries()) {
       const sendGate = await this.chatLifecycle.gate(contact.id, 'FOLLOW_UP')
       if (!sendGate.allowed) return false
-      await this.contactService.sendMessage(contact, part)
+      const received = contact.last_customer_message_at ?? contact.last_message_received
+      const operationKey = received ? `follow-up:${received.getTime()}:${stage}:${index}` : undefined
+      await this.contactService.sendMessage(contact, part, undefined, undefined, undefined, operationKey)
     }
 
     await this.contactService.updateContact(contact.id, {

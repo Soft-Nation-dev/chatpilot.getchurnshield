@@ -94,6 +94,17 @@ export class ContactService {
 
   async sendMessageToCompany(contact: Contact, text: string): Promise<void> {
     const company = contact.companies
+    const identity = operationKey ? { contact_id: self.id, operation_key: operationKey } : null
+    if (identity) {
+      const claim = await this.prisma.outbound_send_receipts.createMany({ data: [identity], skipDuplicates: true })
+      if (claim.count === 0) {
+        const receipt = await this.prisma.outbound_send_receipts.findUniqueOrThrow({
+          where: { contact_id_operation_key: identity }, select: { wb_id: true },
+        })
+        if (receipt.wb_id) return
+        throw new ServiceUnavailableException('Prior WhatsApp send requires acknowledgement reconciliation')
+      }
+    }
     const wbId = await this._sendMessage(contact, Number(company.phone), text)
     if (!wbId) {
       throw new ServiceUnavailableException('WhatsApp did not confirm message acceptance')
@@ -180,6 +191,7 @@ export class ContactService {
     mediaUrl?: string,
     authorType: AUTHOR_TYPE = AUTHOR_TYPE.BOT,
     source?: string,
+    operationKey?: string,
   ): Promise<void> {
     const originalMessageType = mediaUrl
       ? ORIGINAL_MESSAGE_TYPE.IMAGE
@@ -196,15 +208,19 @@ export class ContactService {
     if (!wbId) {
       throw new ServiceUnavailableException('WhatsApp did not confirm message acceptance')
     }
-    await this.saveOutgoingMessage(
-      self,
-      text,
-      mediaUrl,
-      authorType,
-      originalMessageType,
-      wbId,
-      source === 'ai_fallback',
+    const store = (db: Pick<Prisma.TransactionClient, 'messages'>) => this.saveOutgoingMessage(
+      self, text, mediaUrl, authorType, originalMessageType, wbId, source === 'ai_fallback', db,
     )
+    if (identity) {
+      await this.prisma.$transaction(async tx => {
+        await store(tx)
+        await tx.outbound_send_receipts.update({
+          where: { contact_id_operation_key: identity }, data: { wb_id: wbId },
+        })
+      })
+    } else {
+      await store(this.prisma)
+    }
   }
 
   async saveOutgoingMessage(
@@ -217,8 +233,10 @@ export class ContactService {
     originalMessageType: ORIGINAL_MESSAGE_TYPE = ORIGINAL_MESSAGE_TYPE.TEXT,
     wbId: string | null = null,
     excludeFromAi: boolean = false,
+    db: Pick<Prisma.TransactionClient, 'messages'> = this.prisma,
   ): Promise<void> {
-    await this.prisma.messages.create({
+    await db.messages.create({
+      select: { id: true },
       data: {
         contact_id: self.id,
         message: encryptMessage(text),

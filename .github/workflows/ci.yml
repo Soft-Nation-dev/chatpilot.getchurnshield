@@ -52,7 +52,13 @@ jobs:
             subscription_plan TEXT, subscription_cycle TEXT, subscription_status TEXT,
             subscription_started_at TIMESTAMPTZ, subscription_expires_at TIMESTAMPTZ
           );
-          CREATE TABLE messages (id SERIAL PRIMARY KEY);
+          CREATE TABLE contacts (id SERIAL PRIMARY KEY);
+          CREATE TABLE messages (
+            id SERIAL PRIMARY KEY, contact_id INTEGER REFERENCES contacts(id), message TEXT,
+            image_url TEXT, message_type TEXT, author_type TEXT, processed BOOLEAN,
+            original_message_type TEXT, wb_id TEXT, delivery_status TEXT,
+            delivery_updated_at TIMESTAMPTZ, exclude_from_ai BOOLEAN
+          );
           CREATE TABLE users (
             id SERIAL PRIMARY KEY, phone TEXT UNIQUE NOT NULL, company_id INTEGER NOT NULL REFERENCES companies(id),
             password TEXT NOT NULL, status TEXT NOT NULL, role TEXT NOT NULL, invite_token TEXT,
@@ -63,6 +69,7 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207140000_add_billing_transactions/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207160000_billing_invoices/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207162000_ai_action_receipts/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207163000_outbound_send_receipts/migration.sql
       - run: npm test -- --runInBand
       - run: npm run build
 
@@ -166,17 +173,3 @@ jobs:
       - name: Block critical production dependency findings
         working-directory: ${{ matrix.directory }}
         run: npm audit --omit=dev --audit-level=critical
-      - name: Resolve matching database client versions for branch review
-        if: github.head_ref == 'cloud-work' && matrix.directory != 'frontend'
-        working-directory: ${{ matrix.directory }}
-        shell: bash
-        run: |
-          if [[ "$PWD" == */ChatPilot ]]; then
-            npm install --package-lock-only --ignore-scripts --save-exact prisma@7.10.1 @prisma/client@7.10.1 @prisma/adapter-pg@7.10.1 adm-zip@0.6.1
-          else
-            npm uninstall --package-lock-only --ignore-scripts link-preview-js
-            npm install --package-lock-only --ignore-scripts --save-exact prisma@6.19.3 @prisma/client@6.19.3
-          fi
-          git diff --binary -- package.json package-lock.json > "$RUNNER_TEMP/dependency.patch"
-          sha256sum "$RUNNER_TEMP/dependency.patch"
-          gzip -c "$RUNNER_TEMP/dependency.patch" | base64 -w 3000 | sed 's/^/LOCKPATCH /'

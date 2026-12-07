@@ -40,6 +40,9 @@ export class ReplyProcessor extends WorkerHost {
       }
     }
 
+    const inboundMessageId = contact.messages.reduce<number | undefined>((latest, message) =>
+      message.author_type === AUTHOR_TYPE.HUMAN && message.id > (latest ?? 0)
+        ? message.id : latest, undefined)
     const latestInboundAt = contact.messages
       .filter(
         message => message.author_type === AUTHOR_TYPE.HUMAN && message.sent_at,
@@ -122,9 +125,7 @@ export class ReplyProcessor extends WorkerHost {
               combinedMessages,
               contact?.companies?.id as number,
               false, // isUnauthorized
-              contact.messages.reduce<number | undefined>((latest, message) =>
-                message.author_type === AUTHOR_TYPE.HUMAN && message.id > (latest ?? 0)
-                  ? message.id : latest, undefined),
+              inboundMessageId,
             )
         } catch (error) {
           this.logger.error(
@@ -220,12 +221,13 @@ export class ReplyProcessor extends WorkerHost {
           }
           const part = contentParts[i]
           const image = this.WaFormattingService.getMarkdownImage(part)
+          const operationKey = inboundMessageId ? `reply:${inboundMessageId}:${i}` : undefined
 
           if (image) {
             await this.contactService.sendMessage(
               contact as Contact,
               image.alt_text,
-              image.url,
+              image.url, AUTHOR_TYPE.BOT, undefined, operationKey,
             )
             replyMessages.push({
               message: image.alt_text,
@@ -236,7 +238,7 @@ export class ReplyProcessor extends WorkerHost {
               contact as Contact,
               part,
               undefined,
-              AUTHOR_TYPE.BOT,
+              AUTHOR_TYPE.BOT, undefined, operationKey,
             )
             replyMessages.push({ message: part })
           }
