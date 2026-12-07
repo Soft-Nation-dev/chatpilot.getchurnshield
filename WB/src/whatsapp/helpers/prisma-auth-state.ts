@@ -1,9 +1,15 @@
 import { PrismaClient } from '@prisma/client';
+import {
+  assertSessionEncryptionConfigured,
+  encryptSessionState,
+  parseSessionState,
+} from './session-crypto';
 
 export const createPrismaAuthState = async (
   sessionId: string,
   prisma: PrismaClient,
 ) => {
+  assertSessionEncryptionConfigured();
   // Baileys v7 is ESM-only; load it via dynamic import so this CJS project can consume it.
   const baileys: any = await (Function(
     'return import("@whiskeysockets/baileys")',
@@ -18,11 +24,11 @@ export const createPrismaAuthState = async (
   });
 
   const creds = initialData?.creds
-    ? JSON.parse(JSON.stringify(initialData.creds), BufferJSON.reviver)
+    ? parseSessionState(initialData.creds, BufferJSON.reviver)
     : initAuthCreds();
 
   const keys = initialData?.keys
-    ? JSON.parse(JSON.stringify(initialData.keys), BufferJSON.reviver)
+    ? parseSessionState(initialData.keys, BufferJSON.reviver)
     : {};
 
   const debouncedSaveState = () => {
@@ -33,8 +39,8 @@ export const createPrismaAuthState = async (
       writeTimeout = undefined;
       try {
         const jsonData = {
-          creds: JSON.parse(JSON.stringify(creds, BufferJSON.replacer)),
-          keys: JSON.parse(JSON.stringify(keys, BufferJSON.replacer)),
+          creds: encryptSessionState(JSON.stringify(creds, BufferJSON.replacer)),
+          keys: encryptSessionState(JSON.stringify(keys, BufferJSON.replacer)),
         };
 
         await prisma.whats_app_session.upsert({
@@ -47,15 +53,16 @@ export const createPrismaAuthState = async (
             ...jsonData,
           },
         });
-        console.log(`[${sessionId}] ✅ Session saved successfully.`);
+        console.log('WhatsApp auth state saved securely.');
       } catch (err) {
-        console.error(
-          `[${sessionId}] ❌ Failed to save session to database.`,
-          err,
-        );
+        // Avoid logging session material or provider/database payloads.
+        console.error('Failed to save encrypted WhatsApp auth state.');
       }
     }, 50);
   };
+
+  // Re-save legacy plaintext rows in encrypted form without resetting sessions.
+  if (initialData?.creds || initialData?.keys) debouncedSaveState();
 
   return {
     state: {
