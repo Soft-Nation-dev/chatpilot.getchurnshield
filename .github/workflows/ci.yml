@@ -93,10 +93,12 @@ jobs:
           RESTORE_DATABASE_URL: postgresql://localhost/restore_target
           RESTORE_TARGET_ENV: staging
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y age postgresql-client-16
-          export PATH="/usr/lib/postgresql/16/bin:$PATH"
-          export BACKUP_DIR="$RUNNER_TEMP/backups" BACKUP_AGE_IDENTITY="$RUNNER_TEMP/restore-ci.key"
+          docker run --rm -i --network host -v "$PWD:/repo:ro" -w /repo \
+            -e PGHOST -e PGUSER -e PGPASSWORD -e DATABASE_URL -e RESTORE_DATABASE_URL \
+            -e RESTORE_TARGET_ENV postgres:16 bash -eu <<'REHEARSAL'
+          apt-get update -qq
+          apt-get install -y age
+          export BACKUP_DIR="/tmp/backups" BACKUP_AGE_IDENTITY="/tmp/restore-ci.key"
           age-keygen -o "$BACKUP_AGE_IDENTITY"
           export BACKUP_AGE_RECIPIENT="$(age-keygen -y "$BACKUP_AGE_IDENTITY")"
           createdb backup_source
@@ -110,6 +112,7 @@ jobs:
           psql -Xv ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c 'ALTER TABLE restore_probe RENAME TO unrelated'
           if bash scripts/restore-postgres-staging.sh; then exit 1; fi
           test "$(psql -XAt "$RESTORE_DATABASE_URL" -c 'SELECT value FROM unrelated')" = 42
+          REHEARSAL
       - name: Validate Hostinger Compose configuration
         shell: bash
         run: |

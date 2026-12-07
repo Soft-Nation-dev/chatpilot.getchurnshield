@@ -113,7 +113,6 @@ export class ReplyProcessor extends WorkerHost {
       if (contact.messages.length > 0) {
         const company = contact.companies as Company
         const combinedMessages = this.formatMessage(contact.messages)
-        this.logger.log(`combinedMessages: ${combinedMessages}`)
 
         let openAIMessage: string | null
         try {
@@ -127,7 +126,6 @@ export class ReplyProcessor extends WorkerHost {
         } catch (error) {
           this.logger.error(
             `All AI providers failed for contact ${contact.id}`,
-            error instanceof Error ? error.stack : String(error),
           )
           const maxAttempts = job.opts.attempts || 1
           const finalAttempt = job.attemptsMade + 1 >= maxAttempts
@@ -151,10 +149,6 @@ export class ReplyProcessor extends WorkerHost {
           throw error
         }
 
-        this.logger.log(`open AI Message ===> ${contact.phone} `, {
-          openAIMessage,
-          contactInfo: `${contact.phone}  companyPhone: ${company.phone} `,
-        })
         // save message in db and also send to contact
         if (!openAIMessage) {
           await this.contactService.markMessagesProcessed(contact)

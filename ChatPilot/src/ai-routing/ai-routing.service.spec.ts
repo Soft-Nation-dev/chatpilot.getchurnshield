@@ -51,8 +51,8 @@ describe('AiRoutingService tool recovery', () => {
     ) as any
 
     const [first, second] = await Promise.all([
-      wrapped.book_appointment.execute({ date: '2026-12-08T10:00:00Z' }, {}),
-      wrapped.book_appointment.execute({ date: '2026-12-08T10:00:00Z' }, {}),
+      wrapped.book_appointment.execute({ date: '2026-12-08T10:00:00Z', details: { a: 1, b: 2 } }, {}),
+      wrapped.book_appointment.execute({ details: { b: 2, a: 1 }, date: '2026-12-08T10:00:00Z' }, {}),
     ])
 
     expect(first).toBe('booking saved')

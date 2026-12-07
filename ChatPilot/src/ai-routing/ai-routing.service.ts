@@ -171,7 +171,7 @@ export class AiRoutingService {
         workload: options.workload,
         companyId: options.companyId,
         contactId: options.contactId,
-        reason: lastError instanceof Error ? lastError.message : 'unavailable',
+        reason: lastError ? this.providers.safeErrorReason(lastError) : 'unavailable',
       }),
     )
     throw new ServiceUnavailableException(
@@ -293,7 +293,10 @@ export class AiRoutingService {
           {
             ...tool,
             execute: async (args: unknown, callOptions: unknown) => {
-              const serializedArgs = JSON.stringify(args ?? null)
+              const serializedArgs = JSON.stringify(args ?? null, (_key, value) => {
+                if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+                return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+              })
               const key = `${name}:${createHash('sha256').update(serializedArgs).digest('hex')}`
               let pending = cache.get(key)
               if (!pending) {
