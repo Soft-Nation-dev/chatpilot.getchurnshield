@@ -353,7 +353,7 @@ export class MediaIntelligenceService {
         source_ref: String(document.id),
         file_type: 'image',
       },
-      orderBy: { created_at: 'asc' },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       take: 20,
     })
 
@@ -379,7 +379,7 @@ export class MediaIntelligenceService {
           system: this.propertyExtractionPrompt(),
           ...(pageText
             ? {
-                prompt: `Extract only the distinct property listings explicitly stated on this rendered brochure page from ${document.file_name}. The page screenshot is Image 1. Set image_indices to [1] only for a property listed on this page; otherwise return an empty properties array.\n\nPage text:\n${pageText}\n\n/no_think`,
+                prompt: `Extract only the distinct property listings explicitly stated on this rendered brochure page from ${document.file_name}. The page screenshot is Image 1. Text alone cannot establish a photograph relationship. Set image_indices to [].\n\nPage text:\n${pageText}\n\n/no_think`,
               }
             : {
                 messages: [
@@ -421,8 +421,8 @@ export class MediaIntelligenceService {
         extracted.push(
           ...parsed.map(property => ({
             ...property,
-            image_indices: Array.isArray(property.image_indices)
-              ? property.image_indices.map(index => Number(index) + offset)
+            image_indices: !pageText && Array.isArray(property.image_indices)
+              ? property.image_indices.filter(index => index === 1).map(() => offset + 1)
               : [],
           })),
         )
@@ -452,7 +452,7 @@ export class MediaIntelligenceService {
         )
       }
     }
-    const saved = await this.saveDocumentProperties(document, extracted)
+    const saved = await this.saveDocumentProperties(document, extracted, documentImages)
     await this.reconcileCompanyProperties(document.company_id)
     await this.completeDocumentIndex(document, saved, notify)
     return saved
@@ -496,29 +496,12 @@ export class MediaIntelligenceService {
       company_id: number
     },
     extracted: ExtractedProperty[],
+    children: Array<{ file_url: string }>,
   ): Promise<number> {
-    // A successful extraction replaces only mappings derived from this PDF.
-    // This clears historic bad pairings while leaving manual/other-source
-    // property media untouched.
-    await this.prisma.properties.updateMany({
-      where: {
-        company_id: document.company_id,
-        source_asset_id: document.id,
-      },
-      data: { image_urls: null },
-    })
     const current = await this.prisma.properties.findMany({
       where: {
         company_id: document.company_id,
         status: { not: 'hidden' },
-      },
-    })
-    const children = await this.prisma.company_assets.findMany({
-      where: {
-        company_id: document.company_id,
-        source: 'document-extract',
-        source_ref: String(document.id),
-        file_type: 'image',
       },
     })
     let saved = 0
@@ -610,68 +593,13 @@ export class MediaIntelligenceService {
 
   private imagesForExtractedProperty(
     property: ExtractedProperty,
-    children: Array<{
-      file_url: string
-      file_name: string
-      description: string | null
-      ai_summary: string | null
-      ai_tags: string | null
-    }>,
+    children: Array<{ file_url: string }>,
   ): string[] {
-    const explicit = Array.isArray(property.image_indices)
-      ? [
-          ...new Set(
-            property.image_indices
-              .map(value => Math.floor(Number(value)))
-              .filter(value => value >= 1 && value <= children.length),
-          ),
-        ].map(value => children[value - 1].file_url)
+    return Array.isArray(property.image_indices)
+      ? [...new Set(property.image_indices
+          .filter(value => Number.isInteger(value) && value >= 1 && value <= children.length)
+          .map(value => children[value - 1].file_url))]
       : []
-    if (explicit.length) return explicit
-    const genericTokens = new Set([
-      'apartment',
-      'bedroom',
-      'brochure',
-      'detached',
-      'duplex',
-      'fully',
-      'house',
-      'image',
-      'property',
-    ])
-    const tokens = new Set(
-      [property.title, property.location, property.property_type]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter(token => token.length > 3 && !genericTokens.has(token)),
-    )
-    const scored = children
-      .map(child => {
-        const text = [
-          child.file_name,
-          child.description,
-          child.ai_summary,
-          child.ai_tags,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        const score = [...tokens].filter(token => text.includes(token)).length
-        return { url: child.file_url, score }
-      })
-      .sort((a, b) => b.score - a.score)
-    const bestScore = scored[0]?.score || 0
-    const matched = scored
-      .filter(item => bestScore >= 2 && item.score === bestScore)
-      .map(item => item.url)
-    if (matched.length) return matched
-
-    // PDF object order is not reliably page order. If neither the model nor
-    // indexed media metadata establishes the relationship, keep the image
-    // unassigned rather than coupling a listing to the wrong photograph.
-    return []
   }
 
   async reconcileCompanyProperties(companyId: number): Promise<number> {
@@ -866,13 +794,15 @@ export class MediaIntelligenceService {
   }
 
   private integer(value?: number | null): number | null {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : null
+    if (value == null || typeof value !== 'number') return null
+    const parsed = value
+    return Number.isSafeInteger(Math.round(parsed)) && parsed >= 0 ? Math.round(parsed) : null
   }
 
   private bigInt(value?: number | null): bigint | null {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) && parsed >= 0
+    if (value == null || typeof value !== 'number') return null
+    const parsed = value
+    return Number.isSafeInteger(Math.round(parsed)) && parsed >= 0
       ? BigInt(Math.round(parsed))
       : null
   }
