@@ -85,7 +85,7 @@ Continue on `cloud-work`. Latest CI passed. Next, test reconnect timer cleanup a
 - Added a single current-socket ownership predicate and applied it before processing credential updates, inbound message upserts (including cache writes) and outbound delivery receipts.
 - This closes a gap where the later message handler rejected a superseded socket, but the event listener could already have written stale message content into the message cache.
 - Added a focused unit test for active, stale and missing-session socket ownership.
-- **Validation pending:** these commits have not yet received a confirmed GitHub Actions run. Do not treat the change as tested until the WB suite/build pass.
+- **Validation pending:** the first CI run (`47824684963`) was cancelled while a later documentation commit updated the same pull-request branch; its WhatsApp job did not reach dependency installation. A fresh run is required. Do not treat the change as tested until the WB suite/build pass.
 - No deployment, production session reset, logout or credential rotation was performed.
 
 ## Completion status
