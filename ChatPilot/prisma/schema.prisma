@@ -93,6 +93,7 @@ model users {
   status                 String    @default("active") @db.VarChar(20)
   revoked_at             DateTime? @db.Timestamptz(6)
   token_version          Int       @default(0)
+  refresh_token_hash     String?   @db.VarChar(64)
   invited_by             Int?
   invite_token           String?   @db.VarChar(128)
   invite_expires_at      DateTime? @db.Timestamptz(6)
