@@ -214,6 +214,13 @@ export class AuthService {
       message:
         'If an account exists for this phone number, a verification code will be sent.',
     }
+    let otpSecret: string
+    try {
+      otpSecret = this.configsService.otpHashSecret
+    } catch {
+      this.logger.warn('Password recovery is unavailable because OTP hashing is not configured')
+      return genericResponse
+    }
     const user = await this.prisma.users.findUnique({
       where: { phone: dto.phone },
       select: { id: true, phone: true },
@@ -248,7 +255,7 @@ export class AuthService {
       data: {
         user_id: user.id,
         purpose: PASSWORD_RESET_PURPOSE,
-        code_hash: hashOtp(otp, this.configsService.otpHashSecret),
+        code_hash: hashOtp(otp, otpSecret),
         expires_at: new Date(now.getTime() + OTP_TTL_MS),
         max_attempts: OTP_MAX_ATTEMPTS,
       },
