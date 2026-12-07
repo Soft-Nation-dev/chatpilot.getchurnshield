@@ -144,6 +144,11 @@ export class UpdateContentAutomationDto {
   @IsBoolean()
   approval_required?: boolean
 
+  @ApiPropertyOptional({ description: 'Owner-controlled automatic publishing; defaults to false' })
+  @IsOptional()
+  @IsBoolean()
+  auto_publish_enabled?: boolean
+
   @ApiPropertyOptional({ minimum: 0, maximum: 100 })
   @IsOptional()
   @IsInt()
