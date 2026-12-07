@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common'
+import { createHmac } from 'node:crypto'
 import { BillingService } from './billing.service'
 
 describe('BillingService checkout security', () => {
@@ -55,6 +56,56 @@ describe('BillingService checkout security', () => {
         status: 'pending',
       }),
     })
+  })
+
+  it('verifies the provider amount and activates a monthly subscription exactly once', async () => {
+    process.env.PAYSTACK_SECRET_KEY = 'test-secret'
+    const transaction = {
+      id: 44, company_id: 7, provider: 'paystack', reference: 'gcs_paid',
+      payment_type: 'subscription_upfront', plan_code: 'solo_realtor',
+      billing_cycle: 'monthly', amount_ngn: 60_000, status: 'pending',
+    }
+    const tx = {
+      billing_transactions: {
+        findUnique: jest.fn().mockResolvedValue(transaction),
+        updateMany: jest.fn()
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ count: 0 }),
+      },
+      companies: { update: jest.fn().mockResolvedValue({}) },
+    }
+    const prisma = {
+      billing_transactions: { findUnique: jest.fn().mockResolvedValue(transaction) },
+      $transaction: jest.fn(async callback => callback(tx)),
+    }
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: true,
+        data: {
+          status: 'success', reference: 'gcs_paid', currency: 'NGN',
+          amount: 6_000_000, id: 987,
+        },
+      }),
+    }) as any
+    const service = new BillingService(prisma as any)
+    const event = { event: 'charge.success', data: { reference: 'gcs_paid' } }
+    const rawBody = Buffer.from(JSON.stringify(event))
+    const signature = createHmac('sha512', 'test-secret').update(rawBody).digest('hex')
+
+    await expect(service.handlePaystackWebhook(signature, rawBody, event))
+      .resolves.toMatchObject({ received: true, paid: true, reference: 'gcs_paid' })
+    await expect(service.handlePaystackWebhook(signature, rawBody, event))
+      .resolves.toMatchObject({ received: true, alreadyProcessed: true })
+    expect(tx.companies.update).toHaveBeenCalledTimes(1)
+    expect(tx.companies.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 7 },
+      data: expect.objectContaining({
+        subscription_plan: 'solo_realtor',
+        subscription_cycle: 'monthly',
+        subscription_status: 'active',
+      }),
+    }))
   })
 
   it('rejects invalid Paystack webhook signatures before reading payment records', async () => {
