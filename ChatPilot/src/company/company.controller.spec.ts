@@ -10,6 +10,9 @@ describe('CompanyController tenant boundaries', () => {
         cal_api_key: 'must-not-leak',
         session_id: 'internal-session-id',
       }),
+      updateBusinessDetails: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
+      setBotActivation: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
+      updateCompany: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
     }
     const contactService = {
       getContactById: jest.fn(),
@@ -69,5 +72,25 @@ describe('CompanyController tenant boundaries', () => {
     expect(result).toMatchObject({ id: 7, name: 'Example Agency' })
     expect(result).not.toHaveProperty('cal_api_key')
     expect(result).not.toHaveProperty('session_id')
+  })
+
+  it('does not leak integration credentials from company update responses', async () => {
+    const { controller } = buildController()
+    const req = { user: { userId: 1 } }
+
+    const business = await controller.updateBusinessDetails(req, 7, {
+      company_name: 'Updated',
+    })
+    const bot = await controller.updateBotSettings(req, 7, {
+      is_bot_activated: true,
+    })
+    const settings = await controller.updateCompanySettings(req, 7, {
+      email: 'new@example.com',
+    })
+
+    for (const result of [business, bot, settings]) {
+      expect(result).not.toHaveProperty('cal_api_key')
+      expect(result).not.toHaveProperty('session_id')
+    }
   })
 })

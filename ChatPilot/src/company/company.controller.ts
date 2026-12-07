@@ -284,7 +284,8 @@ export class CompanyController {
     @Body() body: Record<string, any>,
   ) {
     await this.verifyOwnership(req.user.userId, id)
-    return this.companyService.updateBusinessDetails(id, body)
+    await this.companyService.updateBusinessDetails(id, body)
+    return this.getCompanySettings(req, id)
   }
 
   @ApiOperation({ summary: 'Generate AI system prompt from business details' })
@@ -321,7 +322,8 @@ export class CompanyController {
     @Body() body: { is_bot_activated: boolean },
   ) {
     await this.verifyOwnership(req.user.userId, id)
-    return this.companyService.setBotActivation(id, body.is_bot_activated)
+    await this.companyService.setBotActivation(id, body.is_bot_activated)
+    return this.getCompanySettings(req, id)
   }
 
   @ApiOperation({
@@ -417,7 +419,8 @@ export class CompanyController {
         Math.floor(Number(body.daily_lead_limit)) || 0,
       )
     }
-    return this.companyService.updateCompany(id, data)
+    await this.companyService.updateCompany(id, data)
+    return this.getCompanySettings(req, id)
   }
 
   @ApiOperation({ summary: 'Get paginated contacts list' })
