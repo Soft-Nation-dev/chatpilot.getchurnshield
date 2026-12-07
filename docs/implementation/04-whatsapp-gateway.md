@@ -105,3 +105,10 @@ Continue on `cloud-work`. Latest CI passed. Next, test reconnect timer cleanup a
 - CI 47825360015 passed at dde1cdff, resolving the earlier stale-event CI uncertainty.
 - Commits 3e07240 and 1bf10525 remove destructive logout on ordinary connect requests and add a regression test. The manager now handles reuse/replacement through its existing lock.
 - New CI pending. Live reconnect/restore and durable delivery idempotency remain open. No production operations performed.
+
+
+## Outbound acknowledgement checkpoint
+
+Commit `b47a4e0` changes ChatPilot to persist an outbound message only after the WhatsApp gateway returns a message ID. A null/failed gateway response now raises a service-unavailable error instead of creating a misleading outbound history row. Regression tests cover both failed and acknowledged sends.
+
+Still open: durable caller-supplied idempotency keys across queue retries, provider receipt/delivery-state reconciliation, retry/backoff policy, media parity, human-takeover race coverage and live reconnect/restore verification.
