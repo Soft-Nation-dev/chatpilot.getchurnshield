@@ -228,6 +228,8 @@ export class ContactService {
         processed: authorType === AUTHOR_TYPE.BOT ? true : false,
         original_message_type: originalMessageType,
         wb_id: wbId,
+        delivery_status: wbId ? 'sent' : null,
+        delivery_updated_at: wbId ? new Date() : null,
         exclude_from_ai: excludeFromAi,
       },
     })
@@ -627,10 +629,33 @@ export class ContactService {
     // markUnread not supported in WhatsApp Bailey
   }
 
-  async markOutgoingMessageRead(wbId: string) {
+  async markOutgoingMessageStatus(
+    wbId: string,
+    status: 'sent' | 'delivered' | 'read',
+  ) {
+    const previousStatuses =
+      status === 'read'
+        ? [null, 'sent', 'delivered']
+        : status === 'delivered'
+          ? [null, 'sent']
+          : [null]
     return this.prisma.messages.updateMany({
-      where: { wb_id: wbId },
-      data: { is_read: true },
+      where: {
+        wb_id: wbId,
+        author_type: { in: [AUTHOR_TYPE.BOT, AUTHOR_TYPE.USER_WHATSAPP] },
+        OR: previousStatuses.map(value =>
+          value === null ? { delivery_status: null } : { delivery_status: value },
+        ),
+      },
+      data: {
+        delivery_status: status,
+        delivery_updated_at: new Date(),
+        ...(status === 'read' ? { is_read: true } : {}),
+      },
     })
+  }
+
+  async markOutgoingMessageRead(wbId: string) {
+    return this.markOutgoingMessageStatus(wbId, 'read')
   }
 }
