@@ -32,6 +32,9 @@ export class BillingController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   current(@Request() req: any) {
+    if (req.user.role !== 'owner') {
+      throw new ForbiddenException('Only the workspace owner can view billing details')
+    }
     return this.billing.current(req.user.companyId)
   }
 
