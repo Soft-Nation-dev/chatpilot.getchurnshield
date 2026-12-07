@@ -98,6 +98,7 @@ export class ContentPublisherService {
           )
           if (result.success) {
             fbPostId = result.data?.post_id ?? result.data?.id ?? null
+            if (fbPostId) await this.prisma.content_posts.update({ where: { id: postId }, data: { fb_post_id: fbPostId } })
           } else {
             errors.push(`facebook: ${result.error}`)
             if (result.isAuthError) {
@@ -128,6 +129,7 @@ export class ContentPublisherService {
             )
             if (result.success) {
               igPostId = result.data?.id ?? null
+              if (igPostId) await this.prisma.content_posts.update({ where: { id: postId }, data: { ig_post_id: igPostId } })
             } else {
               errors.push(`instagram: ${result.error}`)
               if (result.isAuthError) {
@@ -144,7 +146,7 @@ export class ContentPublisherService {
       }
 
     } catch (error) {
-      if (mediaAsset && !mediaWasPublic) {
+      if (mediaAsset && !mediaWasPublic && !fbPostId && !igPostId) {
         await this.prisma.company_assets.update({ where: { id: mediaAsset.id }, data: { is_public: false, published_at: null } })
       }
       throw error
