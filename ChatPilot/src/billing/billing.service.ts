@@ -132,6 +132,7 @@ export class BillingService {
           company_id: input.companyId,
           plan_code: input.plan,
           payment_type: 'setup_deposit',
+          billing_cycle: input.cycle,
           status: 'paid',
         },
         select: { id: true },
