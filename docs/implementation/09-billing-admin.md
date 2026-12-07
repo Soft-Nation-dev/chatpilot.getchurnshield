@@ -43,3 +43,8 @@ The flyer places the setup deposit and setup balance inside the plan card, with 
 - Add plan-entitlement enforcement across team, WhatsApp, social, lead and AI operations. The catalogue is not itself an enforcement layer.
 - Review admin audit and sensitive manual subscription changes.
 - Run migrations and production-equivalent smoke tests only through the approved final release process.
+
+
+## Billing read-access audit checkpoint
+
+Commits `0153eb1` and `1b0192e` close a controller-level privilege gap: the authenticated current-billing endpoint previously returned subscription and payment transaction details to any workspace member. It now requires the owner role, matching the documented owner-only billing workflow. Controller regression tests cover owner access and manager/agent denial. The public plan catalogue remains public; checkout remains owner-only; payment webhooks remain signature-verified.
