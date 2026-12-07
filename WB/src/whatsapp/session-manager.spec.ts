@@ -113,3 +113,29 @@ describe('SessionManager delivery receipts', () => {
     expect((manager as any).reconnectTimers.size).toBe(0);
   });
 });
+
+describe('SessionManager recovery safeguards', () => {
+  it('preserves credentials when transient reconnect attempts are exhausted', async () => {
+    const manager = new SessionManager({} as any, {} as any);
+    const sock = { end: jest.fn() };
+    const session = { id: 'recover', sock, connectionStatus: 'open' };
+    (manager as any).sessions.set(session.id, session);
+    (manager as any).reconnectionAttempts.set(session.id, 5);
+    jest.spyOn(manager as any, 'notifyApiOfStatusChange').mockResolvedValue(undefined);
+    const remove = jest.spyOn(manager, 'removeSessionById');
+    await (manager as any).handleConnectionUpdate(session.id, { connection: 'close' }, sock);
+    expect(remove).not.toHaveBeenCalled();
+    expect((manager as any).sessions.get(session.id)).toBe(session);
+    expect((manager as any).reconnectTimers.size).toBe(0);
+  });
+
+  it('ignores events and rejects new sessions during shutdown', async () => {
+    const manager = new SessionManager({} as any, {} as any);
+    const sock = { end: jest.fn() };
+    (manager as any).sessions.set('shutdown', { id: 'shutdown', sock });
+    await manager.onModuleDestroy();
+    await (manager as any).handleConnectionUpdate('shutdown', { connection: 'close' }, sock);
+    expect((manager as any).reconnectTimers.size).toBe(0);
+    await expect(manager.createSession('new')).rejects.toThrow('shutting down');
+  });
+});
