@@ -79,7 +79,7 @@ describe('CompanyController tenant boundaries', () => {
 
   it('does not leak integration credentials from company update responses', async () => {
     const { controller } = buildController()
-    const req = { user: { userId: 1 } }
+    const req = { user: { userId: 1, role: 'owner' } }
 
     const business = await controller.updateBusinessDetails(req, 7, {
       company_name: 'Updated',
@@ -123,5 +123,21 @@ describe('CompanyController tenant boundaries', () => {
     const url = 'https://cdn.example.test/media/companies/7/house.jpg'
     await controller.createAssetPreviewUrls({ user: { userId: 1 } }, 7, { urls: [url] })
     expect(companyService.createPreviewUrls).toHaveBeenCalledWith(7, [url])
+  })
+  it('denies an agent access to sensitive company management operations', async () => {
+    const { controller, companyService } = buildController()
+    const req = { user: { userId: 1, role: 'agent' } }
+    await expect(controller.updateCompanySettings(req, 7, { email: 'x@example.test' })).rejects.toThrow('Insufficient role')
+    await expect(controller.removeSession(req, 7)).rejects.toThrow('Insufficient role')
+    await expect(controller.deleteCompany(req, 7, { otp: 'test' })).rejects.toThrow('Insufficient role')
+    expect(companyService.updateCompany).not.toHaveBeenCalled()
+  })
+
+  it('does not let tenant owners change platform quotas', async () => {
+    const { controller, companyService } = buildController()
+    await controller.updateCompanySettings({ user: { userId: 1, role: 'owner' } }, 7, {
+      email: 'owner@example.test', monthly_lead_quota: 999999, daily_lead_limit: 999999,
+    })
+    expect(companyService.updateCompany).toHaveBeenCalledWith(7, { email: 'owner@example.test' })
   })
 })

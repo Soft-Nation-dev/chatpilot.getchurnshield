@@ -1,7 +1,7 @@
 import { TeamService } from './team.service'
 
 describe('TeamService phone visibility defaults', () => {
-  it('grants new agents permission to see customer phone numbers by default', async () => {
+  it('hides customer phone numbers from new agents by default', async () => {
     const prisma = {
       users: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -30,13 +30,13 @@ describe('TeamService phone visibility defaults', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           role: 'agent',
-          can_view_contact_phone: true,
+          can_view_contact_phone: false,
         }),
       }),
     )
   })
 
-  it('grants phone visibility when a manager is promoted to agent unless explicitly overridden', async () => {
+  it('does not grant phone visibility when a manager becomes an agent', async () => {
     const prisma = {
       users: {
         findFirst: jest.fn().mockResolvedValue({
@@ -61,7 +61,7 @@ describe('TeamService phone visibility defaults', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           role: 'agent',
-          can_view_contact_phone: true,
+          can_view_contact_phone: false,
         }),
       }),
     )

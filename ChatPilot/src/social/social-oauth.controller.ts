@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Delete,
   Get,
@@ -39,7 +40,8 @@ export class SocialOauthController {
 
   @ApiOperation({ summary: 'Get the Facebook connect dialog URL' })
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('owner')
   @Get('oauth/facebook/authorize')
   authorize(@Request() req: any) {
     const url = this.socialOauthService.buildAuthorizeUrl(
@@ -96,18 +98,35 @@ export class SocialOauthController {
   ) {
     await this.companyAccess.assertAccess(req.user, companyId)
 
+    // A Page token must actually identify the supplied Facebook Page.
+    // Instagram connections must match the Page's linked business account.
+    const pageId = dto.page_id || dto.external_id
+    if (!/^\d+$/.test(pageId) || !/^\d+$/.test(dto.external_id)) {
+      throw new BadRequestException('Invalid social account identifier')
+    }
+    const verified = await this.graph.get('me', {
+      fields: 'id,instagram_business_account{id}',
+      access_token: dto.access_token,
+    })
+    const linkedIg = verified.data?.instagram_business_account?.id
+    if (!verified.success || String(verified.data?.id) !== pageId ||
+        (dto.platform === 'facebook' && dto.external_id !== pageId) ||
+        (dto.platform === 'instagram' && (String(linkedIg) !== dto.external_id ||
+          (dto.ig_user_id != null && dto.ig_user_id !== dto.external_id))) ||
+        !['facebook', 'instagram'].includes(dto.platform)) {
+      throw new BadRequestException('Token does not identify the requested social account')
+    }
     const account = await this.socialAccountService.upsert({
       companyId,
       platform: dto.platform,
       externalId: dto.external_id,
-      pageId: dto.page_id ?? null,
-      igUserId: dto.ig_user_id ?? null,
+      pageId,
+      igUserId: dto.platform === 'instagram' ? dto.external_id : null,
       name: dto.name ?? null,
       username: dto.username ?? null,
       accessToken: dto.access_token,
     })
 
-    const pageId = dto.page_id || dto.external_id
     const subscribed = await this.graph.subscribePage(pageId, dto.access_token)
     if (subscribed.success) {
       await this.socialAccountService.markSubscribed(account.id)

@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common'
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common'
+import { PrismaService } from 'src/prisma/prisma.service'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { socialConfig } from '../social.config'
 import { SOCIAL_PLATFORM } from '../constants/social.constants'
@@ -29,6 +30,7 @@ export class SocialOauthService {
   constructor(
     private readonly graph: GraphApiService,
     private readonly socialAccountService: SocialAccountService,
+    private readonly prisma: PrismaService,
   ) {}
 
   buildAuthorizeUrl(companyId: number, userId: number): string {
@@ -57,6 +59,11 @@ export class SocialOauthService {
     this.assertConfigured()
 
     const payload = this.verifyState(state)
+    const owner = await this.prisma.users.findFirst({
+      where: { id: payload.userId, company_id: payload.companyId, role: 'owner', status: 'active' },
+      select: { id: true },
+    })
+    if (!owner) throw new ForbiddenException('OAuth authorization is no longer valid')
 
     const shortLived = await this.graph.exchangeCodeForToken(code)
     if (!shortLived.success || !shortLived.data?.access_token) {
@@ -188,7 +195,7 @@ export class SocialOauthService {
       const payload = JSON.parse(
         Buffer.from(body, 'base64url').toString('utf8'),
       )
-      if (!payload?.exp || payload.exp < Date.now()) {
+      if (!Number.isSafeInteger(payload?.userId) || !Number.isSafeInteger(payload?.companyId) || !Number.isSafeInteger(payload?.exp) || payload.exp < Date.now()) {
         throw new BadRequestException('state expired')
       }
       return payload

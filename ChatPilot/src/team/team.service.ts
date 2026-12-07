@@ -73,7 +73,7 @@ export class TeamService {
         full_name: dto.full_name ?? null,
         role: dto.role,
         status: 'invited',
-        can_view_contact_phone: dto.role === 'agent',
+        can_view_contact_phone: false,
         invited_by: actorId,
         invite_token: token,
         invite_expires_at: expiresAt,
@@ -109,7 +109,7 @@ export class TeamService {
         ...(dto.can_view_contact_phone !== undefined
           ? { can_view_contact_phone: dto.can_view_contact_phone }
           : dto.role === 'agent' && target.role !== 'agent'
-            ? { can_view_contact_phone: true }
+            ? { can_view_contact_phone: false }
             : {}),
       },
       select: TEAM_SELECT,

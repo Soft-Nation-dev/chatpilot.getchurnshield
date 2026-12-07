@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Body,
+  ForbiddenException,
   Param,
   ParseIntPipe,
   Get,
@@ -225,6 +226,9 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { usePairingCode?: boolean; phoneNumber?: string },
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.createSession(
       id,
@@ -241,6 +245,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.getPairingCode(id)
   }
@@ -265,6 +272,9 @@ export class CompanyController {
     @Res() res: Response,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.getSessionQrCode(res, id)
   }
@@ -277,6 +287,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.removeSession(id)
   }
@@ -289,6 +302,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return this.companyService.sendDeleteOtp(id)
   }
@@ -304,6 +320,9 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { otp: string },
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return this.companyService.deleteCompany(id, body.otp)
   }
@@ -317,6 +336,9 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: Record<string, any>,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     await this.companyService.updateBusinessDetails(id, body)
     return this.getCompanySettings(req, id)
@@ -330,6 +352,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return this.companyService.generatePrompt(id)
   }
@@ -355,6 +380,9 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { is_bot_activated: boolean },
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     await this.companyService.setBotActivation(id, body.is_bot_activated)
     return this.getCompanySettings(req, id)
@@ -433,26 +461,16 @@ export class CompanyController {
       daily_lead_limit?: number
     },
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     const data: any = {}
     if (body.email !== undefined) {
       data.email = body.email === '' ? null : body.email
     }
-    if (
-      body.monthly_lead_quota !== undefined &&
-      body.monthly_lead_quota !== null
-    ) {
-      data.monthly_lead_quota = Math.max(
-        0,
-        Math.floor(Number(body.monthly_lead_quota)) || 0,
-      )
-    }
-    if (body.daily_lead_limit !== undefined && body.daily_lead_limit !== null) {
-      data.daily_lead_limit = Math.max(
-        0,
-        Math.floor(Number(body.daily_lead_limit)) || 0,
-      )
-    }
+    // Quotas are platform-managed entitlements, never tenant-editable.
+    // Ignore legacy clients sending their current quota values.
     await this.companyService.updateCompany(id, data)
     return this.getCompanySettings(req, id)
   }

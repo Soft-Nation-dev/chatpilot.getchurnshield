@@ -19,7 +19,7 @@
 ## Confirmed product decisions
 
 1. Cold/unsolicited outreach remains disabled. Do not enable it as part of remediation.
-2. Agents may see customer phone numbers. Preserve this permission in backend authorization; do not make the number visible to roles without permission.
+2. Revised by owner on 7 December 2026: agents cannot view full customer phone numbers by default. Retain the original owner-controlled per-member permission; do not automatically grant it on invitations or role changes. Remove the unmerged blanket grant migration.
 3. Property documents and source uploads remain private. Marketing assets must be explicitly published before public/social use.
 4. Buyer Finder allocations remain exclusive for now. Revisit the allocation model after the planned Apify scraping/“Ampify” work is implemented.
 5. Paystack is the intended payment provider. Inspect the existing GetChurnShield website repository for its integration when billing work begins. Subscription plans and pricing will be supplied later; do not invent them.
@@ -54,18 +54,18 @@
 - [ ] Enforce contact/company ownership in every message, history, automation, asset and Buyer Finder route; use tenant-scoped database queries where practical.
 - [x] Fix the authenticated send-message route so the selected contact must belong to the requested company.
 - [ ] Audit all controller routes for missing authentication, missing role checks and cross-tenant IDOR.
-- [ ] Prevent cross-company social-account reassignment (implemented with tenant-scoped atomic updates and unique-conflict handling; five unit tests added; awaiting CI on new head).
-- [ ] Revalidate OAuth callback owner authorization and manual token/account binding.
+- [x] Prevent cross-company social-account reassignment (five regression tests; CI run 47786696248 passed).
+- [ ] Revalidate OAuth callback owner authorization and manual token/account binding (implemented; awaiting new CI and live Meta validation).
 - [x] Remove insecure default Bull Board credentials; fail closed when credentials are missing and compare credentials safely.
 - [x] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
-- [x] Apply contact-phone visibility consistently. Agents with the approved permission may see numbers; users without permission must receive redacted values from every API, not only the list endpoint.
+- [ ] Apply contact-phone redaction consistently. Agent default grant reversed; retain explicit owner permission. Verify all API responses, including legacy leads and message metadata.
 - [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; require explicit publication for marketing assets.
 - [ ] Validate and constrain remote media fetches to prevent SSRF and unsafe redirects.
 - [ ] Add regression tests for unauthorized, cross-company and allowed same-company access.
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
 
-**Batch 1 note:** Prior commits implement signed private-media access and explicit marketing publication controls, including document-page derivatives. End-to-end privacy checks, remote-fetch restrictions and a complete route/role audit remain open. CI run 47780944522 passed API tests/build, WB tests/build and frontend build at `40383a1a73a0085e2e3ce63fafc719be3133096a`; this is not a production verification. The latest social-account fix requires fresh CI. Before a production merge, verify the configured shared `chatPilot_API_KEY` matches between services, verify `ADMIN_SECRET`, confirm `COLD_OUTREACH_ENABLED` remains false, and review the two pending migrations and media privacy behavior with production-equivalent fixtures. Do not expose values or bypass checks.
+**Batch 1 note:** Prior commits implement signed private-media access and explicit marketing publication controls, including document-page derivatives. End-to-end privacy checks, remote-fetch restrictions and a complete route/role audit remain open. CI run 47780944522 passed API tests/build, WB tests/build and frontend build at `40383a1a73a0085e2e3ce63fafc719be3133096a`; this is not a production verification. The latest social-account fix requires fresh CI. Before a production merge, verify the configured shared `chatPilot_API_KEY` matches between services, verify `ADMIN_SECRET`, confirm `COLD_OUTREACH_ENABLED` remains false, and review the remaining media publication migration (blanket phone grant migration removed) and media privacy behavior with production-equivalent fixtures. Do not expose values or bypass checks.
 
 ## Batch 2 — Authentication and account protection (P0)
 
@@ -183,3 +183,4 @@
 | 2026-12-07 | Batch 1 security hardening | `5c4430b2decc49a65a883f4c0102a6af63570c03` | Local TypeScript syntax transpilation and `git diff --check` pass; full tests/build not yet run because dependencies are not installed and DNS is unavailable | In progress — media privacy, full route audit and remote CI remain open |
 | 2026-12-07 | Batch 1 CI checkpoint | PR #1 / `40383a1` | [CI run 47780944522](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/actions/runs/47780944522): all three jobs passed | Validated prior head; not merged |
 | 2026-12-07 | Social account tenant ownership | PR #1 | Five regression tests added; new CI pending | Implemented; do not mark complete until validated |
+| 2026-12-07 | Batch 1 phone-policy reversal and privilege boundaries | PR #1 | Prior head 2adc0f8 CI passed; fresh CI required | Default deny for agents; no blanket database grant; sensitive company operations role-restricted; OAuth owner revalidation and token binding implemented |
