@@ -11,12 +11,9 @@ export class CompanyScopeGuard implements CanActivate {
     const request = context.switchToHttp().getRequest()
     const raw = request.params?.companyId ?? request.params?.id
 
-    if (raw === undefined) return true
-
     const companyId = Number(raw)
-    if (!Number.isFinite(companyId)) return true
-
-    if (request.user?.companyId !== companyId) {
+    if (raw === undefined || !Number.isSafeInteger(companyId) || companyId <= 0 ||
+        request.user?.companyId !== companyId) {
       throw new ForbiddenException('You do not own this company')
     }
 

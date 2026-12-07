@@ -20,6 +20,7 @@ describe('CompanyController tenant boundaries', () => {
     const contactService = {
       getContactById: jest.fn(),
       sendMessage: jest.fn(),
+      updateContact: jest.fn().mockResolvedValue({ phone: '2348012345678', companies: { cal_api_key: 'must-not-leak' } }),
     }
     const companyAccess = { assertAccess: jest.fn().mockResolvedValue(undefined) }
     const formatter = {
@@ -37,6 +38,14 @@ describe('CompanyController tenant boundaries', () => {
     )
     return { controller, companyService, contactService, companyAccess }
   }
+
+  it('returns only an acknowledgement from contact bot controls, not the contact or company record', async () => {
+    const { controller, contactService } = buildController()
+    contactService.getContactById.mockResolvedValue({ id: 9, company_id: 7 })
+    await expect(controller.toggleContactBot({ user: { userId: 1, role: 'agent' } }, 7, 9, { is_bot_activated: false }))
+      .resolves.toEqual({ success: true, is_bot_activated: false })
+    expect(contactService.updateContact).toHaveBeenCalledWith(9, { is_bot_activated: false })
+  })
 
   it('does not send a dashboard message to a contact owned by another company', async () => {
     const { controller, contactService } = buildController()

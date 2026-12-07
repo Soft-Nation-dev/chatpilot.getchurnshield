@@ -22,6 +22,14 @@ describe('WebhookController', () => {
     controller = module.get<WebhookController>(WebhookController)
   })
 
+  it('rejects malformed inbound events and media path traversal before side effects', () => {
+    expect(() => controller.whatsBaileyWebhook({ companyPhone: 'invalid' } as any)).toThrow('Invalid WhatsApp event')
+    expect(() => controller.whatsBaileyStatusWebhook({ sessionId: '7', status: 'yes' } as any)).toThrow('Invalid connection status')
+    expect(() => controller.updateMessageStatus({ id: '', status: 'read' })).toThrow('Invalid message update')
+    expect(() => controller.uploadMedia({ companyPhone: '..', contactPhone: '2348012345678', mimeType: 'image/jpeg', mediaBuffer: [1] })).toThrow('Invalid media upload')
+    expect(() => controller.uploadMedia({ companyPhone: '7', contactPhone: '8', mimeType: 'image/jpeg', mediaBuffer: [300] })).toThrow('Invalid media upload')
+  })
+
   it('should be defined', () => {
     expect(controller).toBeDefined()
   })

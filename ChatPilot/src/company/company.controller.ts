@@ -493,9 +493,9 @@ export class CompanyController {
     await this.verifyOwnership(req.user.userId, id)
     const result = await this.companyService.getContacts(
       id,
-      +page,
-      +limit,
-      search,
+      Number.isSafeInteger(+page) ? Math.max(1, Math.min(100000, +page)) : 1,
+      Number.isSafeInteger(+limit) ? Math.max(1, Math.min(100, +limit)) : 20,
+      typeof search === 'string' ? search.slice(0, 200) : undefined,
       {
         needs_review,
         bot_activated,
@@ -525,15 +525,20 @@ export class CompanyController {
     if (!contact || contact.company_id !== id) {
       throw new UnprocessableEntityException('Contact not found')
     }
+    if (typeof body?.is_bot_activated !== 'boolean') {
+      throw new UnprocessableEntityException('is_bot_activated must be a boolean')
+    }
     if (body.is_bot_activated) {
-      return this.chatLifecycle.resumeAutomation(contactId, {
+      await this.chatLifecycle.resumeAutomation(contactId, {
         reason: 'Dashboard bot enabled',
         actor: 'dashboard_user',
       })
+    } else {
+      await this.contactService.updateContact(contactId, {
+        is_bot_activated: false,
+      })
     }
-    return this.contactService.updateContact(contactId, {
-      is_bot_activated: false,
-    })
+    return { success: true, is_bot_activated: body.is_bot_activated }
   }
 
   @ApiOperation({ summary: 'Get compact automation history for a contact' })
@@ -580,35 +585,42 @@ export class CompanyController {
     if (!contact || contact.company_id !== id) {
       throw new UnprocessableEntityException('Contact not found')
     }
+    if (!body || typeof body.action !== 'string' || (body.reason !== undefined && typeof body.reason !== 'string')) {
+      throw new UnprocessableEntityException('Invalid automation action')
+    }
     const reason = body.reason || `Dashboard action: ${body.action}`
 
     if (body.action === 'pause' || body.action === 'soft_review') {
-      return this.chatLifecycle.setReviewMode(contactId, 'SOFT_REVIEW', {
+      await this.chatLifecycle.setReviewMode(contactId, 'SOFT_REVIEW', {
         reason:
           body.reason ||
           'Dashboard soft review: AI paused but monitoring new business intent',
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'resume' || body.action === 'reopen') {
-      return this.chatLifecycle.resumeAutomation(contactId, {
+      await this.chatLifecycle.resumeAutomation(contactId, {
         reason,
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'handoff' || body.action === 'hard_takeover') {
-      return this.chatLifecycle.setReviewMode(contactId, 'HARD_TAKEOVER', {
+      await this.chatLifecycle.setReviewMode(contactId, 'HARD_TAKEOVER', {
         reason:
           body.reason ||
           'Dashboard hard takeover: all AI replies blocked until manually resumed',
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'close') {
-      return this.chatLifecycle.transition(contactId, 'CONCLUDED_CLOSED', {
+      await this.chatLifecycle.transition(contactId, 'CONCLUDED_CLOSED', {
         reason,
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'retry') {
       const gate = await this.chatLifecycle.gate(contactId, 'INBOUND_REPLY')
