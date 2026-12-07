@@ -14,7 +14,10 @@ export class InternalServiceAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest()
     const supplied = String(request.headers?.['chatpilot-api-key'] || '')
-    const configured = this.configsService.chatPilotApiKey
+    let configured: string | undefined
+    try { configured = this.configsService.chatPilotApiKey } catch {
+      throw new UnauthorizedException('Invalid internal service credentials')
+    }
     const suppliedBuffer = Buffer.from(supplied)
     const configuredBuffer = Buffer.from(configured || '')
     const valid =

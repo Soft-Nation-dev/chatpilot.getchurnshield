@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { downloadOutboundMedia } from './trusted-media';
 import { SessionManager } from './session-manager';
 import { WAPresence } from './whatsapp.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -165,11 +166,12 @@ export class WhatsappService implements OnModuleInit {
 
       mimeType = mimeTypes[extension] || 'application/octet-stream';
       const remoteJid = isFromLid ? `${number}@lid` : `${number}@s.whatsapp.net`;
+      const media = await downloadOutboundMedia(url);
 
       const res = await (() => {
         if (mimeType === 'application/pdf') {
           return sock.sendMessage(remoteJid, {
-            document: { url },
+            document: media,
             mimetype: mimeType,
             caption,
             mentions,
@@ -177,7 +179,7 @@ export class WhatsappService implements OnModuleInit {
         }
         if (mimeType === 'image/jpeg' || mimeType === 'image/png') {
           return sock.sendMessage(remoteJid, {
-            image: { url },
+            image: media,
             mimetype: mimeType,
             caption,
             mentions,
@@ -185,14 +187,14 @@ export class WhatsappService implements OnModuleInit {
         }
         if (mimeType === 'video/mp4') {
           return sock.sendMessage(remoteJid, {
-            video: { url },
+            video: media,
             mimetype: mimeType,
             caption,
             mentions,
           });
         }
         return sock.sendMessage(remoteJid, {
-          document: { url },
+          document: media,
           mimetype: mimeType,
           mentions,
         });

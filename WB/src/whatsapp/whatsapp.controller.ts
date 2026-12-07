@@ -5,7 +5,9 @@ import {
   Get,
   Param,
   Res,
+  UseGuards,
 } from '@nestjs/common';
+import { InternalServiceGuard } from './internal-service.guard';
 import { WhatsappService } from './whatsapp.service';
 import {
   ApiTags,
@@ -103,6 +105,7 @@ class MockTypingDto {
 }
 
 @ApiTags('WhatsApp')
+@UseGuards(InternalServiceGuard)
 @Controller('whatsapp')
 export class WhatsappController {
   constructor(private readonly whatsappService: WhatsappService) {}
@@ -222,6 +225,9 @@ export class WhatsappController {
     }
   }
 
+  @Get('health')
+  health() { return { ok: true }; }
+
   @Get('sessions')
   @ApiOperation({ summary: 'List all sessions' })
   async listSessions() {
@@ -248,7 +254,7 @@ export class WhatsappController {
     return { success: true, status };
   }
 
-  @Get('sessions/:id/remove')
+  @Post('sessions/:id/remove')
   @ApiOperation({ summary: 'Remove a specific session' })
   @ApiParam({ name: 'id', description: 'Session ID' })
   async removeSessionById(@Param('id') id: string) {
@@ -256,7 +262,7 @@ export class WhatsappController {
     return { success: result.success, message: result.message };
   }
 
-  @Get('sessions/remove-all-inactive')
+  @Post('sessions/remove-all-inactive')
   @ApiOperation({ summary: '🗑️ Remove all inactive sessions' })
   async removeAllInactiveSessions() {
     const result = await this.whatsappService.removeAllInactiveSessions();

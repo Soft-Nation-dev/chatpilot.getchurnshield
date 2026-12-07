@@ -48,6 +48,7 @@
 
 - [x] Authenticate WB-to-ChatPilot inbound, status, delivery-update and media-upload webhook requests using the existing shared internal service credential; reject missing/invalid credentials.
 - [x] Add the corresponding credential to WB configuration and ensure every outbound WB webhook call sends it.
+- [ ] Authenticate ChatPilot-to-WB operations as well (implemented with guard, client credential and authenticated deployment health check; pending CI).
 - [x] Protect background-task enqueue and stale-job maintenance endpoints; replace destructive GET operations with authenticated POST/administrative operations.
 - [x] Remove or lock down the unauthenticated database-wide duplicate-contact merge endpoint; provide a safe, authenticated maintenance path only if still needed.
 - [x] Protect the all-company WhatsApp connection-status synchronization endpoint.
@@ -60,7 +61,7 @@
 - [x] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
 - [ ] Apply contact-phone redaction consistently. Agent default grant reversed; retain explicit owner permission. Verify all API responses, including legacy leads and message metadata.
 - [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; require explicit publication for marketing assets.
-- [ ] Validate and constrain remote media fetches: PDF registration/download now requires configured origins and tenant paths; no redirects, bounded streams; WB and other outbound fetch surfaces still require review.
+- [ ] Validate and constrain remote media fetches: PDF and WB outbound media downloads now require configured media origins, no redirects and bounded sizes; remaining AI media-fetch paths require review and production-equivalent smoke tests.
 - [ ] Add regression tests for unauthorized, cross-company and allowed same-company access.
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
@@ -185,3 +186,4 @@
 | 2026-12-07 | Social account tenant ownership | PR #1 | Five regression tests added; new CI pending | Implemented; do not mark complete until validated |
 | 2026-12-07 | Batch 1 phone-policy reversal and privilege boundaries | PR #1 | Prior head 2adc0f8 CI passed; fresh CI required | Default deny for agents; no blanket database grant; sensitive company operations role-restricted; OAuth owner revalidation and token binding implemented |
 | 2026-12-07 | Tenant media and legacy leads | PR #1 | New CI required | Configured origin and company path checks, bounded PDF fetch, scoped legacy lead history/mutations, default-off cold outreach, chat sender redaction |
+| 2026-12-07 | Bidirectional gateway auth and outbound media | PR #1 | New CI required | WB routes require service auth, authenticated health check, media allowlist and redirect/size limits; deploy preflight checks configuration before migration |
