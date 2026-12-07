@@ -3,20 +3,25 @@ set -Eeuo pipefail
 umask 077
 
 : "${REDIS_URL:?REDIS_URL must be set}"
+: "${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT must be set to the backup recipient public key}"
+command -v redis-cli >/dev/null
+command -v age >/dev/null
+
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/chatpilot}"
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-tmp="$BACKUP_DIR/redis-$stamp.rdb.tmp"
-target="$BACKUP_DIR/redis-$stamp.rdb"
+work="$(mktemp "$BACKUP_DIR/.redis-$stamp.XXXXXX")"
+encrypted_tmp="$BACKUP_DIR/.redis-$stamp.rdb.age.tmp"
+target="$BACKUP_DIR/redis-$stamp.rdb.age"
+cleanup() { rm -f "$work" "$encrypted_tmp"; }
+trap cleanup EXIT
 
-cleanup() { rm -f "$tmp" "$tmp.sha256"; }
-trap cleanup ERR INT TERM
-
-redis-cli -u "$REDIS_URL" --rdb "$tmp"
-test -s "$tmp"
-mv "$tmp" "$target"
+redis-cli -u "$REDIS_URL" --rdb "$work"
+test -s "$work"
+age --recipient "$BACKUP_AGE_RECIPIENT" --output "$encrypted_tmp" "$work"
+mv "$encrypted_tmp" "$target"
 sha256sum "$target" > "$target.sha256"
 chmod 600 "$target" "$target.sha256"
-printf 'Redis backup created: %s\n' "$target"
+printf 'Encrypted Redis backup created: %s\n' "$target"
