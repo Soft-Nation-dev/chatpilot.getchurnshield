@@ -42,7 +42,6 @@ export const BILLING_PLANS = {
     setupBalanceNgn: 100_000,
     entitlements: {
       agentWhatsappAccounts: 5,
-      agentWhatsappAccounts: 5,
       monthlyQualifiedLeadBonus: 0,
       unlimitedQualifiedLeads: true,
       aiBuyerReplies: true,
@@ -65,7 +64,7 @@ export const BILLING_PLANS = {
     setupDepositNgn: 50_000,
     setupBalanceNgn: 200_000,
     entitlements: {
-      agentAccounts: null,
+      agentAccounts: 'unlimited',
       monthlyQualifiedLeadBonus: 0,
       unlimitedQualifiedLeads: true,
       aiBuyerReplies: true,
