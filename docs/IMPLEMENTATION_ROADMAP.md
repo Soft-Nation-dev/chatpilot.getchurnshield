@@ -127,7 +127,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [ ] Fix PDF text/image extraction context mismatch.
 - [ ] Improve property-to-image association and preserve manual corrections.
 - [ ] Add PDF fixtures for text-based, scanned and mixed documents.
-- [ ] Make ingestion idempotent and expose processing/failure status.
+- [ ] Make ingestion fully idempotent; [x] expose pending/processing/completed/failed status and bounded failure detail in the Media Library.
 - [ ] Enforce file type, size, page-count and processing-time limits.
 - [ ] Separate private source documents from explicitly published marketing derivatives.
 - [ ] Define a single source of truth for R2/VPS storage, deletion and lifecycle cleanup.
@@ -163,9 +163,9 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [ ] Persist and deduplicate webhook events before acknowledging them.
 - [ ] Verify platform-specific comment, DM and private-reply eligibility.
 - [ ] Prevent duplicate publishing during retries and recover partial publishing.
-- [ ] Add an owner-controlled automatic-publishing toggle on the Content page.
-- [ ] Default the toggle to OFF; require approval when OFF.
-- [ ] Enforce the setting in backend jobs and API operations, not just the frontend.
+- [x] Add an owner-controlled automatic-publishing toggle on the Content Automation page.
+- [x] Default the toggle to OFF; require approval when OFF.
+- [x] Enforce the setting in backend scheduling and API updates; managers cannot change the owner-only toggle.
 - [ ] Require explicit publication status for marketing assets; keep source property documents private.
 - [ ] Improve timezone-aware scheduling, publishing audit history and attribution.
 
@@ -228,3 +228,6 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Groups 6–10 initial checkpoints | `1fff814`, `d8fcd6a`, `d8d5e38`, `6f1bb97`, `2b8e564` | CI pending | Follow-up reporting, exclusive allocation, partial publication checkpoints, billing repository path assessment and dependency audit baseline. All groups remain incomplete; see individual records 06–10. |
 
 | 2026-12-07 | Group 9 billing implementation | `7ca99d9`, `3182699`, `373becd`, `39386ec`, `97c886b`, `be7b6d8`, `312391f`, `99e2c9a`, `d6516a2`, `5fad601`, `62d158e`, `87aa12f`, `d2cee24`, `e81d7e1`, `9541cce`, `7266f6b`, `7e1e1d8`, `d5b9687`, `b0dbf44`, `0abf879`, `c737168`, `e957b3e`, `5cd0dc4`, `dd94779`, `b2d810f`, `044f765`, `cbb025d` | CI pending | Plan catalogue, ledger, hosted checkout, signed provider verification, idempotent settlement, owner billing UI and admin billing cycle implemented. Live provider setup and plan-entitlement enforcement remain open. See `docs/implementation/09-billing-admin.md`. |
+
+| 2026-12-07 | Group 5 extraction status and failure handling | `c4014c0`, `34c4446`, `c7e2202`, `5658a3b`, `62a2db7`, `c0abd5d`, `04b49d2`, `18a41e1` | CI pending | Persist extraction lifecycle, mark unreadable PDFs failed instead of successful zero-result, expose failure in Media Library and reset status during reindex. Durable idempotency, mixed fixtures and cleanup remain open. |
+| 2026-12-07 | Group 8 owner-controlled automatic publishing | `cb788d0`, `d4c900f`, `a2b589e`, `8093edc`, `9013df3`, `eba726f`, `303a68b`, `2a01449`, `dd97d1a` | CI pending | Added OFF-by-default owner-only toggle; scheduled drafts are auto-approved only when enabled. Managers may still edit schedule settings without altering the toggle. Regression test added. |
