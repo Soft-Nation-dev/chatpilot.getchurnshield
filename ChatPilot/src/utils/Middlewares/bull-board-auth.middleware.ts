@@ -1,20 +1,49 @@
 import { Request, Response, NextFunction } from 'express'
+import { timingSafeEqual } from 'node:crypto'
+
+function safeEqual(actual: string, expected: string): boolean {
+  const actualBuffer = Buffer.from(actual)
+  const expectedBuffer = Buffer.from(expected)
+  return (
+    expectedBuffer.length > 0 &&
+    actualBuffer.length === expectedBuffer.length &&
+    timingSafeEqual(actualBuffer, expectedBuffer)
+  )
+}
+
 export function bullBoardAuthMiddleware(username: string, password: string) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const authHeader = req.headers.authorization
+    // Missing configuration must never fall back to known default credentials.
+    if (!username || !password) {
+      return res.sendStatus(503)
+    }
 
+    const authHeader = req.headers.authorization
     if (!authHeader || !authHeader.startsWith('Basic ')) {
       res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"')
       return res.sendStatus(401)
     }
 
-    const base64Credentials = authHeader.split(' ')[1]
-    const credentials = Buffer.from(base64Credentials, 'base64').toString(
-      'ascii',
-    )
-    const [inputUsername, inputPassword] = credentials.split(':')
+    let credentials = ''
+    try {
+      credentials = Buffer.from(authHeader.slice(6), 'base64').toString('utf8')
+    } catch {
+      res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"')
+      return res.sendStatus(401)
+    }
 
-    if (inputUsername === username && inputPassword === password) {
+    const separator = credentials.indexOf(':')
+    if (separator < 0) {
+      res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"')
+      return res.sendStatus(401)
+    }
+
+    const inputUsername = credentials.slice(0, separator)
+    const inputPassword = credentials.slice(separator + 1)
+    if (
+      safeEqual(inputUsername, username) &&
+      safeEqual(inputPassword, password)
+    ) {
       return next()
     }
 

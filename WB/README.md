@@ -110,6 +110,7 @@ DATABASE_URL=postgresql://user:password@host:5432/chatpilot?schema=public
 WEBHOOK_URL=http://localhost:3000/api/v1/webhook/whats-bailey
 
 ENABLE_MESSAGE_RECEIPT=true     # mark incoming messages as read
+chatPilot_API_KEY=              # shared credential for ChatPilot webhooks
 ```
 
 ---

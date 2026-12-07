@@ -124,8 +124,8 @@ WB_BASE_URL=http://localhost:3002     # the WhatsApp connector service
 SUPABASE_STORAGE_URL=...              # for media uploads
 SUPABASE_SERVICE_KEY=...
 
-BULL_BOARD_USER=admin                 # queue dashboard auth
-BULL_BOARD_PASSWORD=password
+BULL_BOARD_USER=                      # required queue dashboard username
+BULL_BOARD_PASSWORD=                  # required queue dashboard password; no defaults are used
 ```
 
 ---

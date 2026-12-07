@@ -19,6 +19,7 @@ import {
   UpdateBuyerFinderSettingsDto,
 } from './dto/buyer-finder.dto'
 import { BuyerFinderService } from './services/buyer-finder.service'
+import { ContactRedactionService } from 'src/contact/contact-redaction.service'
 
 @ApiTags('Buyer Finder')
 @ApiBearerAuth()
@@ -28,6 +29,7 @@ export class BuyerFinderController {
   constructor(
     private readonly buyerFinder: BuyerFinderService,
     private readonly companyAccess: CompanyAccessService,
+    private readonly contactRedaction: ContactRedactionService,
   ) {}
 
   private async authorize(req: any, companyId: number) {
@@ -70,11 +72,21 @@ export class BuyerFinderController {
     @Query() query: BuyerFinderFeedQueryDto,
   ) {
     await this.authorize(req, companyId)
-    return this.buyerFinder.feed(companyId, {
+    const feed = await this.buyerFinder.feed(companyId, {
       channel: query.channel,
       status: query.status,
       limit: Math.max(1, Math.min(100, Number(query.limit) || 50)),
     })
+    return feed.map(item => ({
+      ...item,
+      prospect: {
+        ...item.prospect,
+        phone: this.contactRedaction.redactPhoneForUser(
+          item.prospect.phone,
+          req.user,
+        ),
+      },
+    }))
   }
 
   @Get('usage')

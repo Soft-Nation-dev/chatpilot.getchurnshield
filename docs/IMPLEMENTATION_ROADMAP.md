@@ -39,29 +39,31 @@
 - [x] Receive and extract the repository archive locally.
 - [x] Verify archive baseline SHA against the GitHub `main` ref.
 - [x] Create the shared working branch `cloud-work` from `main`.
-- [ ] Add this roadmap to `cloud-work` and keep it current.
+- [x] Add this roadmap to `cloud-work` and keep it current.
 - [ ] Establish baseline test/build results for ChatPilot, WB and frontend.
 - [ ] Confirm GitHub Actions validation triggers for pull requests from `cloud-work`.
 - [ ] Record any CI/environment blockers without bypassing required checks.
 
 ## Batch 1 — Security and tenant isolation (P0)
 
-- [ ] Authenticate WB-to-ChatPilot inbound, status, delivery-update and media-upload webhook requests using a dedicated shared service credential; reject missing/invalid credentials.
-- [ ] Add the corresponding credential to WB configuration and ensure every outbound WB webhook call sends it.
-- [ ] Protect background-task enqueue and stale-job maintenance endpoints; replace destructive GET operations with authenticated POST/administrative operations.
-- [ ] Remove or lock down the unauthenticated database-wide duplicate-contact merge endpoint; provide a safe, authenticated maintenance path only if still needed.
-- [ ] Protect the all-company WhatsApp connection-status synchronization endpoint.
+- [x] Authenticate WB-to-ChatPilot inbound, status, delivery-update and media-upload webhook requests using a dedicated shared service credential; reject missing/invalid credentials.
+- [x] Add the corresponding credential to WB configuration and ensure every outbound WB webhook call sends it.
+- [x] Protect background-task enqueue and stale-job maintenance endpoints; replace destructive GET operations with authenticated POST/administrative operations.
+- [x] Remove or lock down the unauthenticated database-wide duplicate-contact merge endpoint; provide a safe, authenticated maintenance path only if still needed.
+- [x] Protect the all-company WhatsApp connection-status synchronization endpoint.
 - [ ] Enforce contact/company ownership in every message, history, automation, asset and Buyer Finder route; use tenant-scoped database queries where practical.
-- [ ] Fix the authenticated send-message route so the selected contact must belong to the requested company.
+- [x] Fix the authenticated send-message route so the selected contact must belong to the requested company.
 - [ ] Audit all controller routes for missing authentication, missing role checks and cross-tenant IDOR.
-- [ ] Remove insecure default Bull Board credentials; fail closed when credentials are missing and compare credentials safely.
-- [ ] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
-- [ ] Apply contact-phone visibility consistently. Agents with the approved permission may see numbers; users without permission must receive redacted values from every API, not only the list endpoint.
+- [x] Remove insecure default Bull Board credentials; fail closed when credentials are missing and compare credentials safely.
+- [x] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
+- [x] Apply contact-phone visibility consistently. Agents with the approved permission may see numbers; users without permission must receive redacted values from every API, not only the list endpoint.
 - [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; require explicit publication for marketing assets.
 - [ ] Validate and constrain remote media fetches to prevent SSRF and unsafe redirects.
 - [ ] Add regression tests for unauthorized, cross-company and allowed same-company access.
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
+
+**Batch 1 note:** The public R2 and `/uploads` media paths still need a dedicated private/public asset design. Property Vault documents must not be considered secured by the endpoint fixes above. Full test/build validation is pending GitHub Actions.
 
 ## Batch 2 — Authentication and account protection (P0)
 
@@ -175,5 +177,6 @@
 
 | Date | Batch | Commit / PR | Validation | Outcome |
 |---|---|---|---|---|
-| 2026-12-07 | Repository setup | `cloud-work` | Archive SHA matches `main` | In progress |
+| 2026-12-07 | Repository setup | `cloud-work` | Archive SHA matches `main`; roadmap committed | Complete |
+| 2026-12-07 | Batch 1 security hardening | `5c4430b2decc49a65a883f4c0102a6af63570c03` | Local TypeScript syntax transpilation and `git diff --check` pass; full tests/build not yet run because dependencies are not installed and DNS is unavailable | In progress — media privacy, full route audit and remote CI remain open |
 
