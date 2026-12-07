@@ -75,3 +75,16 @@ Start from the current `cloud-work` head. Re-read the roadmap's Group 1 open che
 ## Completion status
 
 **Implemented:** yes. **Tested:** applicable CI passed. **Merged:** yes. **Deployed:** deployment workflows succeeded. **Production-verified:** partial; live integration checks remain outstanding. Group 1 is not represented as fully production-verified.
+
+
+## Controller authorization inventory — 7 December 2026
+
+A static inventory of the current API controller surface was performed on `cloud-work`. The review covered the admin, background-task, billing, Buyer Finder, company, content, leads, learning, notifications, social OAuth, Meta webhook, team, AI placeholder and WhatsApp webhook controllers.
+
+- Admin and background-task routes are guarded by the administrative secret.
+- ChatPilot-to-WhatsApp and WhatsApp-to-ChatPilot routes are guarded by the internal service credential.
+- Tenant routes use JWT authentication and company membership/scope checks; resource-specific lookups in the reviewed company, leads, Buyer Finder, notifications, social and content services are tenant-scoped.
+- Public-by-design routes include authentication/registration flows, the public plan catalogue, signed media access, OAuth callback, Meta webhook and payment-provider webhooks. The callback uses signed state and rechecks the active owner; Meta and payment webhook handlers verify provider signatures.
+- The review found that `GET /billing/current` authenticated the user and scoped the data to their company but did not enforce the owner-only policy documented for billing. This is fixed in `0153eb1`; regression tests deny manager and agent access.
+
+This is a source-level inventory, not a complete authorization acceptance. Remaining work is to finish service-level IDOR review for every nested resource identifier, agree and enforce the role matrix for destructive media/content operations, add/complete cross-tenant negative tests, and run non-destructive staging checks for private media, attachment links and phone redaction. Do not mark Group 1 complete from this static pass alone.
