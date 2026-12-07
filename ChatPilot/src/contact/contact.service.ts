@@ -630,6 +630,7 @@ export class ContactService {
   }
 
   async markOutgoingMessageStatus(
+    sessionId: string,
     wbId: string,
     status: 'sent' | 'delivered' | 'read',
   ) {
@@ -642,6 +643,7 @@ export class ContactService {
     return this.prisma.messages.updateMany({
       where: {
         wb_id: wbId,
+        contacts: { companies: { session_id: sessionId } },
         author_type: { in: [AUTHOR_TYPE.BOT, AUTHOR_TYPE.USER_WHATSAPP] },
         OR: previousStatuses.map(value =>
           value === null ? { delivery_status: null } : { delivery_status: value },
@@ -655,7 +657,4 @@ export class ContactService {
     })
   }
 
-  async markOutgoingMessageRead(wbId: string) {
-    return this.markOutgoingMessageStatus(wbId, 'read')
-  }
 }

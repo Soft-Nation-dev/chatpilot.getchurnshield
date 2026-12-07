@@ -12,10 +12,11 @@ describe('ContactService outbound delivery acknowledgement', () => {
     const prisma = { messages: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } }
     const service = new ContactService(prisma as any, {} as any)
 
-    await service.markOutgoingMessageStatus('wamid-123', 'delivered')
+    await service.markOutgoingMessageStatus('session-7', 'wamid-123', 'delivered')
     expect(prisma.messages.updateMany).toHaveBeenNthCalledWith(1, {
       where: {
         wb_id: 'wamid-123',
+        contacts: { companies: { session_id: 'session-7' } },
         author_type: { in: ['bot', 'user_whatsapp'] },
         OR: [{ delivery_status: null }, { delivery_status: 'sent' }],
       },
@@ -25,10 +26,11 @@ describe('ContactService outbound delivery acknowledgement', () => {
       },
     })
 
-    await service.markOutgoingMessageStatus('wamid-123', 'read')
+    await service.markOutgoingMessageStatus('session-7', 'wamid-123', 'read')
     expect(prisma.messages.updateMany).toHaveBeenNthCalledWith(2, {
       where: {
         wb_id: 'wamid-123',
+        contacts: { companies: { session_id: 'session-7' } },
         author_type: { in: ['bot', 'user_whatsapp'] },
         OR: [
           { delivery_status: null },

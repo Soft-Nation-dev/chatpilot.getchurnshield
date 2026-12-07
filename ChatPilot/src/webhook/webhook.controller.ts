@@ -58,13 +58,15 @@ export class WebhookController {
   updateMessageStatus(
     @Body()
     body: {
+      sessionId?: string
       id?: string
       status?: string
       at?: string
       fromMe?: boolean
     },
   ) {
-    if (!body || typeof body.id !== 'string' || !body.id || body.id.length > 200 ||
+    if (!body || typeof body.sessionId !== 'string' || !body.sessionId.trim() || body.sessionId.length > 128 ||
+        typeof body.id !== 'string' || !body.id || body.id.length > 200 ||
         typeof body.status !== 'string' || body.status.length > 64) throw new BadRequestException('Invalid message update')
     return this.webhookService.updateMessageStatus(body)
   }

@@ -88,7 +88,7 @@ describe('SessionManager delivery receipts', () => {
   it('processes every supported outbound receipt and skips invalid updates', async () => {
     const manager = new SessionManager({} as any, {} as any);
     const hook = jest.spyOn(manager as any, 'sendUpdateMessageHookWithRetry').mockResolvedValue(true);
-    await (manager as any).handleDeliveryReceipts([
+    await (manager as any).handleDeliveryReceipts('session-7', [
       { key: { id: 'one', fromMe: true }, update: { status: 3 } },
       { key: { id: 'two', fromMe: true }, update: { status: 4 } },
       { key: { id: 'incoming', fromMe: false }, update: { status: 4 } },
@@ -96,9 +96,9 @@ describe('SessionManager delivery receipts', () => {
       { key: { id: 'unknown', fromMe: true }, update: { status: 99 } },
     ]);
     expect(hook).toHaveBeenCalledTimes(2);
-    expect(hook).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'one', status: 'delivered' }));
-    expect(hook).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 'two', status: 'read' }));
-    await (manager as any).handleDeliveryReceipts([]);
+    expect(hook).toHaveBeenNthCalledWith(1, expect.objectContaining({ sessionId: 'session-7', id: 'one', status: 'delivered' }));
+    expect(hook).toHaveBeenNthCalledWith(2, expect.objectContaining({ sessionId: 'session-7', id: 'two', status: 'read' }));
+    await (manager as any).handleDeliveryReceipts('session-7', []);
     expect(hook).toHaveBeenCalledTimes(2);
   });
 

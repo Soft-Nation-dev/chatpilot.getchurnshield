@@ -452,13 +452,15 @@ export class WebhookService {
   }
 
   async updateMessageStatus(body: {
+    sessionId?: string
     id?: string
     status?: string
   }): Promise<string> {
-    if (!body.id) return 'message id missing'
+    if (!body.id || !body.sessionId) return 'ignored'
     const status = String(body.status || '').toLowerCase()
     if (!['sent', 'delivered', 'read'].includes(status)) return 'ignored'
     await this.contactService.markOutgoingMessageStatus(
+      body.sessionId,
       body.id,
       status as 'sent' | 'delivered' | 'read',
     )

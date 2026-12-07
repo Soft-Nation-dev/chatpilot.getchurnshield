@@ -88,3 +88,7 @@ A static inventory of the current API controller surface was performed on `cloud
 - The review found that `GET /billing/current` authenticated the user and scoped the data to their company but did not enforce the owner-only policy documented for billing. This is fixed in `0153eb1`; regression tests deny manager and agent access.
 
 This is a source-level inventory, not a complete authorization acceptance. Remaining work is to finish service-level IDOR review for every nested resource identifier, agree and enforce the role matrix for destructive media/content operations, add/complete cross-tenant negative tests, and run non-destructive staging checks for private media, attachment links and phone redaction. Do not mark Group 1 complete from this static pass alone.
+
+### WhatsApp delivery receipt tenant scope
+
+The old status update filtered by WhatsApp message ID alone, while message ID uniqueness is per contact. The gateway now attaches its socket's session ID. The database update joins the contact's company and requires its unique session ID. Missing session IDs are rejected. Deploy the compatible gateway first in staging and verify two tenants with overlapping IDs.

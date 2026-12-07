@@ -248,7 +248,7 @@ export class SessionManager implements OnModuleDestroy {
       if (process.env.ENABLE_MESSAGE_RECEIPT === 'true') {
         sock.ev.on('messages.update', async (messageUpdates) => {
           if (!this.isCurrentSocket(id, sock)) return;
-          await this.handleDeliveryReceipts(messageUpdates);
+          await this.handleDeliveryReceipts(id, messageUpdates);
         });
       }
       const session: Session = {
@@ -294,7 +294,7 @@ export class SessionManager implements OnModuleDestroy {
     }
   }
 
-  private async handleDeliveryReceipts(messageUpdates: any[]) {
+  private async handleDeliveryReceipts(sessionId: string, messageUpdates: any[]) {
     const status: Record<number, string> = {
       2: 'sent',
       3: 'delivered',
@@ -307,6 +307,7 @@ export class SessionManager implements OnModuleDestroy {
       if (!messageId || key.fromMe !== true || !receipt || receipt <= 2 || !status[receipt]) continue;
       const body = {
         id: messageId,
+        sessionId,
         hasStatus: true,
         status: status[receipt],
         at: new Date(),
@@ -530,7 +531,7 @@ export class SessionManager implements OnModuleDestroy {
               const lidData = await this.checkNumberOnWhatsAppV2(id, remoteid);
               message.key['userlid'] = lidData?.[0]?.lid?.split('@')[0] ?? null;
             } catch (lidErr: any) {
-              this.logger.warn(`[${id}] Could not get LID for ${remoteid}:`, lidErr?.message);
+              this.logger.warn('Could not resolve WhatsApp contact identifier');
               message.key['userlid'] = null;
             }
           }
@@ -662,7 +663,7 @@ export class SessionManager implements OnModuleDestroy {
         if (mediaUrl) {
           payload.mediaUrl = mediaUrl;
           payload.mediaSize = payload.mediaBuffer.length;
-          console.log(`✅ Media uploaded successfully: ${mediaUrl}`);
+          console.log('Media uploaded successfully');
         } else {
           console.warn('⚠️  Media upload failed, sending without media buffer');
         }
@@ -854,7 +855,7 @@ export class SessionManager implements OnModuleDestroy {
         return payload;
       }
     } catch (e) {
-      this.logger.error({ data, error: e }, 'messageHandler error');
+      this.logger.error('Inbound message processing failed');
       payload.shouldNotifyWebhook = false;
       return payload;
     }
@@ -1206,7 +1207,7 @@ export class SessionManager implements OnModuleDestroy {
         {
           context: 'notify-connection-status',
           message: 'API notification sent successfully.',
-          parameters: payload,
+          connection,
         },
         'status-api',
       );
@@ -1215,7 +1216,7 @@ export class SessionManager implements OnModuleDestroy {
         {
           context: 'notify-connection-status',
           error: error.message,
-          parameters: payload,
+          connection,
         },
         'status-api',
       );
