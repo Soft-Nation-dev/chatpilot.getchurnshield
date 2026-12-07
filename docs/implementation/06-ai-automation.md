@@ -1,3 +1,8 @@
 # Group 6 — AI conversation and automation
 
 Partial, CI pending. Commit 1fff814 corrects follow-up counts for blocked, empty-history and suppressed messages. This counts completed send calls, not confirmed WhatsApp delivery. Provider routing already tracks completed tool results, but ambiguous tool failures, budgets, grounding, takeover and opt-out require further review. Regression coverage pending.
+
+
+## Tool execution deduplication checkpoint
+
+Commits `aaf1764`, `f4a42ad` and `9700775` add a per-generation cache keyed by tool name and canonical JSON argument hash. Concurrent/repeated identical calls share one promise and one recorded result. Rejected promises remain cached for the remainder of that turn because an external side effect may have succeeded before an ambiguous failure. Provider failover continues to expose only the read-only-search-to-media-send path. Queue/job retries across separate turns still require durable action idempotency.
