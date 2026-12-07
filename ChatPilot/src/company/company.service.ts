@@ -8,7 +8,6 @@ import {
   UnprocessableEntityException,
   ConflictException,
   UnauthorizedException,
-  ServiceUnavailableException,
 } from '@nestjs/common'
 import { PrismaService } from 'src/prisma/prisma.service'
 import { ConfigsService } from 'src/config/config.service'
