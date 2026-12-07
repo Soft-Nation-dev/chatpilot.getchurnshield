@@ -101,3 +101,15 @@ Continue on `cloud-work`. Implement purpose-separated OTP storage and atomic con
 ## Completion status
 
 **Implemented:** substantial partial implementation. **Tested:** API tests/build, WB tests/build and frontend build passed in CI run `47821367518`. **Merged:** no (draft PR #2 only). **Deployed:** no. **Production-verified:** no. Refresh-token replay review, full log audit, deployment secret provisioning and production-equivalent migration/session checks remain before Group 2 can be complete.
+
+
+## Refresh-token rotation checkpoint
+
+- Added a per-user SHA-256 digest of the currently valid refresh token; the raw token is never stored.
+- Refresh tokens now include a unique JTI and are rotated after successful use.
+- A signed refresh token whose digest no longer matches the stored digest is treated as replay; the token version is incremented and the current refresh family is cleared.
+- Legacy sessions with no stored digest can be upgraded once on their first refresh.
+- Password reset, admin session revocation, account/role changes and team revocation clear the stored refresh digest together with token-version invalidation.
+- Regression tests cover normal rotation, replay revocation and one-time legacy upgrade.
+
+Still open: browser storage/cookie review, multi-device session model, full log audit and production migration/rollout validation. Existing clients may need to log in again after rollout if their legacy refresh token cannot be upgraded.
