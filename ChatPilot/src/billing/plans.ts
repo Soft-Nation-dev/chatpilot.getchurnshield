@@ -19,7 +19,6 @@ export const BILLING_PLANS = {
     entitlements: {
       whatsappAccounts: 1,
       instagramAccounts: 1,
-      agentWhatsappAccounts: 1,
       monthlyQualifiedLeadBonus: 10,
       unlimitedQualifiedLeads: false,
       aiBuyerReplies: true,
@@ -42,8 +41,7 @@ export const BILLING_PLANS = {
     setupDepositNgn: 20_000,
     setupBalanceNgn: 100_000,
     entitlements: {
-      whatsappAccounts: 5,
-      instagramAccounts: 5,
+      agentWhatsappAccounts: 5,
       agentWhatsappAccounts: 5,
       monthlyQualifiedLeadBonus: 0,
       unlimitedQualifiedLeads: true,
@@ -67,9 +65,7 @@ export const BILLING_PLANS = {
     setupDepositNgn: 50_000,
     setupBalanceNgn: 200_000,
     entitlements: {
-      whatsappAccounts: null,
-      instagramAccounts: null,
-      agentWhatsappAccounts: null,
+      agentAccounts: null,
       monthlyQualifiedLeadBonus: 0,
       unlimitedQualifiedLeads: true,
       aiBuyerReplies: true,
