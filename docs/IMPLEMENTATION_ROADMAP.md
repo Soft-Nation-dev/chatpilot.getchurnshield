@@ -120,7 +120,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [ ] Verify human takeover and AI reply processing cannot race.
 - [x] Add focused gateway lifecycle tests; full reconnect/delivery regression suite remains open.
 
-**Batch 4 status:** Partial lifecycle hardening is committed to `cloud-work`; fake pairing fallback removed, duplicate session creation guarded, reconnect timers deduplicated and graceful credential flush added. CI and controlled reconnect/restore verification remain open. Delivery idempotency and retry-state work is still outstanding. See `docs/implementation/04-whatsapp-gateway.md`.
+**Batch 4 status:** Partial lifecycle hardening is committed to `cloud-work`; fake pairing fallback removed, duplicate session creation guarded, reconnect timers deduplicated and graceful credential flush added. Lifecycle CI run 47823122880 passed; controlled reconnect/restore verification remains open. Delivery idempotency and retry-state work is still outstanding. See `docs/implementation/04-whatsapp-gateway.md`.
 
 ## Batch 5 — Property Vault, PDF ingestion and media (P1)
 
@@ -212,3 +212,4 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 3 release safety checkpoint | `979cafa` / `0d9d234` | CI pending | Added atomic extraction and application rollback attempt for WB/API/internal gateway health failures. DB migrations are not rolled back; test this only in staging before production use. |
 | 2026-12-07 | Group 3 CI validation | Run `47822399567` | API, WB, frontend and infrastructure jobs all passed | Shell syntax, Hostinger Compose validation, API tests/build, WB tests/build and frontend build passed. No live Hostinger deployment or restore test was performed. |
 | 2026-12-07 | Group 4 gateway lifecycle checkpoint | `3e91f2f` / `2783d68` / `f563885` / `622deab` / `f91158f` / `41c9713` | Latest CI pending | Removed fake pairing fallback, serialized session creation, deduplicated reconnect timers, added durable auth-state flush and Nest graceful shutdown, and added lifecycle tests. Delivery idempotency/retries and live reconnect validation remain open. |
+| 2026-12-07 | Group 4 receipt and stale-socket checkpoint | `806eca2` / `c9a7b78` / `3e4f49d` | New CI pending | Process all eligible outbound receipts; ignore superseded socket connection/message events; add regression tests. Durable outbound idempotency and retries remain open. |
