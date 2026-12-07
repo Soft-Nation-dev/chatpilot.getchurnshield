@@ -63,7 +63,7 @@
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
 
-**Batch 1 note:** The public R2 and `/uploads` media paths still need a dedicated private/public asset design. Property Vault documents must not be considered secured by the endpoint fixes above. Full test/build validation is pending GitHub Actions.
+**Batch 1 note:** R2 PDFs now require the internal service credential and a registered company asset; legacy `/uploads/company-assets` document paths are blocked. Derived document-page images and explicit publication controls for marketing images/videos still need work. Full test/build validation is pending GitHub Actions.
 
 ## Batch 2 — Authentication and account protection (P0)
 

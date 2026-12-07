@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
+import { ConfigsService } from 'src/config/config.service'
 import { addDays } from 'date-fns'
 import { AiRoutingService } from 'src/ai-routing/ai-routing.service'
 import { AiWorkload } from 'src/ai-routing/ai-routing.types'
@@ -43,6 +44,7 @@ export class MediaIntelligenceService {
     private readonly prisma: PrismaService,
     private readonly aiRouting: AiRoutingService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly configsService?: ConfigsService,
   ) {}
 
   async selectForPost(
@@ -824,6 +826,9 @@ export class MediaIntelligenceService {
   private async extractPdfText(url: string): Promise<string | null> {
     try {
       const response = await fetch(url, {
+        headers: this.configsService?.chatPilotApiKey
+          ? { 'chatPilot-api-key': this.configsService.chatPilotApiKey }
+          : undefined,
         signal: AbortSignal.timeout(20_000),
       })
       if (!response.ok) return null

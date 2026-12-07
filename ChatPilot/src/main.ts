@@ -38,6 +38,13 @@ async function bootstrap() {
 
   const uploadsDir = resolve(process.env.UPLOADS_DIR || '/app/uploads')
   mkdirSync(uploadsDir, { recursive: true })
+  app.use('/uploads/company-assets', (req: any, res: any, next: any) => {
+    const requestedPath = decodeURIComponent(String(req.path || '')).toLowerCase()
+    if (/\.(pdf|docx?|xlsx?|pptx?)$/.test(requestedPath)) {
+      return res.sendStatus(404)
+    }
+    return next()
+  })
   app.useStaticAssets(uploadsDir, { prefix: '/uploads/' })
 
   app.setGlobalPrefix('api/v1')

@@ -3,10 +3,12 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common'
 import { PrismaService } from 'src/prisma/prisma.service'
+import { ConfigsService } from 'src/config/config.service'
 import { CreateCompanyDto } from './dto/create-company.dto'
 import { companies } from '@prisma/client'
 import { Company } from 'src/utils/constants/types'
@@ -46,6 +48,7 @@ export class CompanyService {
     private readonly aiRouting: AiRoutingService,
     @InjectQueue(BackgroundQueue.CONTENT)
     private readonly contentQueue: Queue,
+    @Optional() private readonly configsService?: ConfigsService,
   ) {}
 
   async findByPhone(targetPhone: number | string | bigint) {
@@ -626,6 +629,19 @@ Generate ONLY the system prompt text, no explanations.`,
     file: { originalname: string; buffer: Buffer; mimetype: string },
     description?: string,
   ) {
+    const fileType = this.getFileType(file.mimetype, file.originalname)
+    const isDocument =
+      file.mimetype === 'application/pdf' ||
+      /\.(pdf|docx?|xlsx?|pptx?)$/i.test(file.originalname)
+    if (
+      isDocument ||
+      ['pdf', 'doc', 'xls', 'ppt', 'document', 'spreadsheet', 'presentation'].includes(fileType)
+    ) {
+      throw new UnprocessableEntityException(
+        'Documents must be uploaded through the private media library',
+      )
+    }
+
     const fileUrl = await this.storageService.uploadCompanyAsset(
       companyId,
       file.originalname,
@@ -636,8 +652,6 @@ Generate ONLY the system prompt text, no explanations.`,
     if (!fileUrl) {
       throw new UnprocessableEntityException('Failed to upload file')
     }
-
-    const fileType = this.getFileType(file.mimetype, file.originalname)
 
     const asset = await this.prisma.company_assets.create({
       data: {
@@ -668,6 +682,24 @@ Generate ONLY the system prompt text, no explanations.`,
       extracted_images: extracted,
       property_indexing: fileType === 'pdf' ? 'queued' : 'not_applicable',
     }
+  }
+
+  async canAccessPrivateMedia(key: string): Promise<boolean> {
+    const match = /^companies\/(\d+)\/[A-Za-z0-9._-]+$/.exec(key || '')
+    if (!match) return false
+    const companyId = Number(match[1])
+    if (!Number.isSafeInteger(companyId) || companyId <= 0) return false
+
+    const asset = await this.prisma.company_assets.findFirst({
+      where: {
+        company_id: companyId,
+        source: 'media-library',
+        source_ref: key,
+        file_type: 'pdf',
+      },
+      select: { id: true },
+    })
+    return Boolean(asset)
   }
 
   async registerExternalMedia(
@@ -720,6 +752,9 @@ Generate ONLY the system prompt text, no explanations.`,
       if (!extractedChildren) {
         try {
           const response = await fetch(input.url, {
+            headers: this.configsService?.chatPilotApiKey
+              ? { 'chatPilot-api-key': this.configsService.chatPilotApiKey }
+              : undefined,
             signal: AbortSignal.timeout(20_000),
           })
           if (response.ok) {
@@ -809,6 +844,9 @@ Generate ONLY the system prompt text, no explanations.`,
     if (renderedPages && !forceRebuild) return renderedPages
 
     const response = await fetch(document.file_url, {
+      headers: this.configsService?.chatPilotApiKey
+        ? { 'chatPilot-api-key': this.configsService.chatPilotApiKey }
+        : undefined,
       signal: AbortSignal.timeout(30_000),
     })
     if (!response.ok) {

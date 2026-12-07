@@ -70,6 +70,17 @@ export class CompanyController {
   createCompany(@Body() createWebhookDto: CreateCompanyDto) {
     return this.companyService.createCompany(createWebhookDto)
   }
+  @ApiHeader({
+    name: 'chatPilot-api-key',
+    description: 'Shared internal service credential',
+    required: true,
+  })
+  @UseGuards(InternalServiceAuthGuard)
+  @Get('internal-media-access')
+  async internalMediaAccess(@Query('key') key: string) {
+    return { allowed: await this.companyService.canAccessPrivateMedia(key) }
+  }
+
   @ApiOperation({
     summary: 'Sync/Get Connection Status of all WhatsApp connected companies',
   })

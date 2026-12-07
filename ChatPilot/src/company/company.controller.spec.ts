@@ -13,6 +13,7 @@ describe('CompanyController tenant boundaries', () => {
       updateBusinessDetails: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
       setBotActivation: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
       updateCompany: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
+      canAccessPrivateMedia: jest.fn().mockResolvedValue(true),
     }
     const contactService = {
       getContactById: jest.fn(),
@@ -92,5 +93,16 @@ describe('CompanyController tenant boundaries', () => {
       expect(result).not.toHaveProperty('cal_api_key')
       expect(result).not.toHaveProperty('session_id')
     }
+  })
+
+  it('allows only registered private PDF media keys for internal service requests', async () => {
+    const { controller, companyService } = buildController()
+
+    await expect(
+      controller.internalMediaAccess('companies/7/asset-123.pdf'),
+    ).resolves.toEqual({ allowed: true })
+    expect(companyService.canAccessPrivateMedia).toHaveBeenCalledWith(
+      'companies/7/asset-123.pdf',
+    )
   })
 })
