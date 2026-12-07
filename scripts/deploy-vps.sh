@@ -36,7 +36,7 @@ docker run --rm \
   caddy:2 caddy validate --config /etc/caddy/Caddyfile
 docker compose -p deployment --env-file .env build chatpilot whatsapp-bot
 # Refuse to change running services or the database if required credentials are missing.
-docker compose -p deployment --env-file .env run --rm --no-deps --entrypoint node chatpilot -e 'const missing=["chatPilot_API_KEY","ADMIN_SECRET"].filter(k=>!process.env[k]);if(missing.length){console.error("Missing required configuration: "+missing.join(", "));process.exit(1)}'
+docker compose -p deployment --env-file .env run --rm --no-deps --entrypoint node chatpilot -e 'const required=["chatPilot_API_KEY","ADMIN_SECRET","JWT_SECRET","JWT_REFRESH_SECRET","DATA_ENCRYPTION_KEY","WHATSAPP_SESSION_ENCRYPTION_KEY","OTP_HASH_SECRET"];const missing=required.filter(k=>!process.env[k]);const strong=["DATA_ENCRYPTION_KEY","WHATSAPP_SESSION_ENCRYPTION_KEY","OTP_HASH_SECRET"];const weak=strong.filter(k=>(process.env[k]||"").length<32);const signing=["JWT_SECRET","JWT_REFRESH_SECRET","DATA_ENCRYPTION_KEY","WHATSAPP_SESSION_ENCRYPTION_KEY","OTP_HASH_SECRET"].map(k=>process.env[k]).filter(Boolean);const duplicated=new Set(signing).size!==signing.length;if(missing.length||weak.length||duplicated){if(missing.length)console.error("Missing required configuration: "+missing.join(", "));if(weak.length)console.error("Secrets must be at least 32 characters: "+weak.join(", "));if(duplicated)console.error("JWT, OTP and data-encryption secrets must be distinct.");process.exit(1)}'
 docker compose -p deployment --env-file .env run --rm --no-deps chatpilot npx prisma migrate deploy
 
 docker compose -p deployment --env-file .env up -d --no-deps whatsapp-bot
