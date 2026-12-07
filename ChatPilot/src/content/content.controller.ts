@@ -62,6 +62,9 @@ export class ContentController {
     @Body() dto: UpdateContentAutomationDto,
   ) {
     if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
+    if (dto.auto_publish_enabled !== undefined && req.user.role !== 'owner') {
+      throw new ForbiddenException('Only the workspace owner can change automatic publishing')
+    }
     await this.companyAccess.assertAccess(req.user, companyId)
     return this.automation.updateSettings(companyId, dto)
   }
