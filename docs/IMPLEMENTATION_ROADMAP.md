@@ -243,3 +243,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 4 delivery receipt states | `49788ff`, `18f7da8`, `d23f9df`, `43dc64f`, `6a1ebfb` | CI pending | Added sent/delivered/read columns, backfilled existing acknowledged messages, and made webhook receipt transitions monotonic. Durable send idempotency and retry/backoff remain open. |
 
 | 2026-12-07 | Group 6 tool deduplication | `aaf1764`, `f4a42ad`, `9700775` | CI pending | Added per-turn argument-hash cache so concurrent identical AI tool calls execute once; ambiguous rejected calls are not retried within the turn. Durable cross-job idempotency remains open. |
+
+| 2026-12-07 | Group 9 billing read-access fix | `0153eb1`, `1b0192e` | CI pending | Current billing endpoint now enforces owner-only access; manager/agent regression tests added. Public plans and signed provider webhooks remain unaffected. |
