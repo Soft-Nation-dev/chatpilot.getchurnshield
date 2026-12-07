@@ -54,6 +54,7 @@ type Property = {
   payment_plan: string | null
   features: string | null
   image_urls: string | null
+  preview_image_urls?: string[]
   video_url: string | null
   status: string
   source_asset_id: number | null
@@ -76,6 +77,7 @@ type FormState = {
   payment_plan: string
   features: string
   image_urls: string[]
+  preview_image_urls: string[]
   video_url: string
   status: string
 }
@@ -86,6 +88,7 @@ type GeneratedDraft = {
   caption: string
   hashtags: string | null
   image_urls: string | null
+  preview_image_urls?: string[]
   platforms: string | null
   status: string
 }
@@ -94,7 +97,7 @@ const emptyForm: FormState = {
   title: '', description: '', property_type: '', location: '', state: '',
   price: '', price_max: '', currency: 'NGN', size_sqm: '', bedrooms: '',
   bathrooms: '', title_document: '', payment_plan: '', features: '',
-  image_urls: [], video_url: '', status: 'available',
+  image_urls: [], preview_image_urls: [], video_url: '', status: 'available',
 }
 
 type StoredPropertyDraft = {
@@ -152,6 +155,7 @@ function propertyForm(property: Property): FormState {
     payment_plan: property.payment_plan || '',
     features: property.features || '',
     image_urls: images(property.image_urls),
+    preview_image_urls: property.preview_image_urls || images(property.image_urls),
     video_url: property.video_url || '',
     status: property.status,
   }
@@ -210,6 +214,9 @@ export default function PropertyVaultPage() {
             image_urls: Array.isArray(stored.form.image_urls)
               ? stored.form.image_urls.filter(item => typeof item === 'string')
               : [],
+            preview_image_urls: Array.isArray(stored.form.preview_image_urls)
+              ? stored.form.preview_image_urls.filter(item => typeof item === 'string')
+              : [],
           }
           setForm(restored)
           setEditingId(Number.isInteger(stored.editingId) ? stored.editingId : null)
@@ -255,11 +262,14 @@ export default function PropertyVaultPage() {
     try {
       const uploaded = []
       for (const file of files) uploaded.push(await uploadMedia(file))
-      const newImages = uploaded.filter(item => item.contentType.startsWith('image/')).map(item => item.url)
+      const imageItems = uploaded.filter(item => item.contentType.startsWith('image/'))
+      const newImages = imageItems.map(item => item.url)
+      const newPreviewImages = imageItems.map(item => item.preview_url || item.url)
       const video = uploaded.find(item => item.contentType.startsWith('video/'))
       setForm(current => ({
         ...current,
         image_urls: [...current.image_urls, ...newImages].slice(0, 10),
+        preview_image_urls: [...current.preview_image_urls, ...newPreviewImages].slice(0, 10),
         video_url: video?.url || current.video_url,
       }))
       setNotice(`${uploaded.length} media file${uploaded.length === 1 ? '' : 's'} uploaded and attached.`)
@@ -273,7 +283,7 @@ export default function PropertyVaultPage() {
 
   const reset = () => {
     setEditingId(null)
-    setForm({ ...emptyForm, image_urls: [] })
+    setForm({ ...emptyForm, image_urls: [], preview_image_urls: [] })
     setError('')
     if (companyId) window.sessionStorage.removeItem(draftKey(companyId))
   }
@@ -346,7 +356,7 @@ export default function PropertyVaultPage() {
         auto_approve: false,
       })
       const created = response.data as GeneratedDraft
-      setGeneratedDraft(created)
+      setGeneratedDraft({ ...created, preview_image_urls: property.preview_image_urls })
       setNotice(`Draft created from “${property.title}”.`)
     } catch (cause) {
       setError(getErrorMessage(cause, 'Could not generate a draft from this property.'))
@@ -382,7 +392,7 @@ export default function PropertyVaultPage() {
                 {images(generatedDraft.image_urls)[0] && (
                   <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
                     <img
-                      src={images(generatedDraft.image_urls)[0]}
+                      src={generatedDraft.preview_image_urls?.[0] || images(generatedDraft.image_urls)[0]}
                       alt="Generated property post preview"
                       className="max-h-64 w-full object-cover"
                     />
@@ -480,7 +490,7 @@ export default function PropertyVaultPage() {
 
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3"><div><Label>Property media *</Label><p className="mt-1 text-xs text-slate-400">Up to 10 images and one short MP4/MOV tour. {MEDIA_LIMIT_SUMMARY}. Images are used for automatic Instagram feed posts.</p></div><input ref={inputRef} type="file" multiple accept={PROPERTY_MEDIA_ACCEPT} onChange={upload} className="sr-only" /><Button type="button" variant="outline" onClick={() => inputRef.current?.click()} disabled={uploading}>{uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}{uploading ? 'Uploading…' : 'Upload media'}</Button></div>
-            {!!form.image_urls.length && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{form.image_urls.map((url, index) => <div key={url} className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100"><img src={url} alt={`Property image ${index + 1}`} className="h-full w-full object-cover" /><button type="button" onClick={() => update('image_urls', form.image_urls.filter(item => item !== url))} className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-red-600 shadow"><X className="h-3.5 w-3.5" /></button>{index === 0 && <span className="absolute bottom-1.5 left-1.5 rounded bg-slate-900/75 px-2 py-0.5 text-[10px] font-medium text-white">Cover</span>}</div>)}</div>}
+            {!!form.image_urls.length && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{form.image_urls.map((url, index) => <div key={url} className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100"><img src={form.preview_image_urls[index] || url} alt={`Property image ${index + 1}`} className="h-full w-full object-cover" /><button type="button" onClick={() => setForm(current => ({ ...current, image_urls: current.image_urls.filter((_, imageIndex) => imageIndex !== index), preview_image_urls: current.preview_image_urls.filter((_, imageIndex) => imageIndex !== index) }))} className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-red-600 shadow"><X className="h-3.5 w-3.5" /></button>{index === 0 && <span className="absolute bottom-1.5 left-1.5 rounded bg-slate-900/75 px-2 py-0.5 text-[10px] font-medium text-white">Cover</span>}</div>)}</div>}
             {form.video_url && <div className="flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700"><span className="inline-flex min-w-0 items-center gap-2"><Film className="h-4 w-4 shrink-0" /><span className="truncate">Video tour attached</span></span><button type="button" onClick={() => update('video_url', '')}><X className="h-4 w-4" /></button></div>}
             {!form.image_urls.length && !form.video_url && <button type="button" onClick={() => inputRef.current?.click()} className="flex min-h-28 w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-500"><ImagePlus className="h-6 w-6 text-emerald-600" /><span className="mt-2 text-sm font-medium">Add photos or a video tour</span></button>}
           </div>
@@ -493,9 +503,10 @@ export default function PropertyVaultPage() {
         <div><h3 className="font-semibold text-slate-900">Properties</h3><p className="mt-1 text-sm text-slate-500">Available properties with images are eligible for automatic Instagram drafts.</p></div>
         {loading ? <div className="flex min-h-40 items-center justify-center rounded-2xl border border-slate-200 bg-white"><Loader2 className="h-6 w-6 animate-spin text-emerald-600" /></div> : properties.length ? <div className="grid gap-5 lg:grid-cols-2">{properties.map(property => {
           const propertyImages = images(property.image_urls)
+          const propertyPreviews = property.preview_image_urls || propertyImages
           return <article key={property.id} className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
             <div className="grid sm:grid-cols-[180px_1fr]">
-              <div className="aspect-[4/3] bg-slate-100 sm:aspect-auto sm:min-h-52">{propertyImages[0] ? <img src={propertyImages[0]} alt={property.title} className="h-full w-full object-cover" /> : <div className="flex h-full min-h-40 items-center justify-center"><Building2 className="h-8 w-8 text-slate-300" /></div>}</div>
+              <div className="aspect-[4/3] bg-slate-100 sm:aspect-auto sm:min-h-52">{propertyImages[0] ? <img src={propertyPreviews[0] || propertyImages[0]} alt={property.title} className="h-full w-full object-cover" /> : <div className="flex h-full min-h-40 items-center justify-center"><Building2 className="h-8 w-8 text-slate-300" /></div>}</div>
               <div className="flex min-w-0 flex-col p-5">
                 <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className={statusClass[property.status] || statusClass.hidden}>{property.status}</Badge>{property.source_asset_id && <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700">Extracted from PDF</Badge>}{property.video_url && <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700"><Film className="mr-1 h-3 w-3" />Video</Badge>}</div><h4 className="mt-3 truncate font-semibold text-slate-900">{property.title}</h4></div><div className="flex gap-1"><button type="button" onClick={() => { setEditingId(property.id); setForm(propertyForm(property)); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><PencilLine className="h-4 w-4" /></button><button type="button" onClick={() => remove(property)} className="rounded-lg p-2 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button></div></div>
                 <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">{property.description || 'No description supplied.'}</p>

@@ -8,6 +8,8 @@ export type MediaItem = {
   uploadedAt: string
   contentType: string
   url: string
+  preview_url: string
+  is_public: boolean
 }
 
 function authHeaders(): Record<string, string> {
