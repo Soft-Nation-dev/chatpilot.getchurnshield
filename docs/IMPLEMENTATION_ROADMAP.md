@@ -247,3 +247,4 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 9 billing read-access fix | `0153eb1`, `1b0192e` | CI pending | Current billing endpoint now enforces owner-only access; manager/agent regression tests added. Public plans and signed provider webhooks remain unaffected. |
 
 | 2026-12-07 | Group 8 Meta webhook deduplication | `f9ff379`, `4d6f884` | CI pending | Social event insert and post comment counter increment are now atomic; duplicate deliveries no longer inflate comment counts; regression tests added. |
+| 2026-12-07 | Group 2 invitation and session concurrency | cloud-work | Regression coverage added, CI pending | Conditional activation and token issuance share a transaction. Session creation checks active status and the authenticated token version. Real database concurrency and staging acceptance remain open. |

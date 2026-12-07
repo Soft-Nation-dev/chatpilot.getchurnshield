@@ -61,9 +61,9 @@ describe('AuthService refresh-token rotation', () => {
     }
     const tx = {
       users: {
-        update: jest.fn()
-          .mockResolvedValueOnce(current)
-          .mockResolvedValueOnce({ id: 8 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(current),
+        update: jest.fn().mockResolvedValue({ id: 8 }),
       },
     }
     const prisma = {
@@ -83,12 +83,11 @@ describe('AuthService refresh-token rotation', () => {
       id: 8, phone: '2348012345678', company_id: 7, role: 'owner', token_version: 3,
     })
 
-    expect(tx.users.update).toHaveBeenNthCalledWith(1, {
-      where: { id: 8 },
+    expect(tx.users.updateMany).toHaveBeenCalledWith({
+      where: { id: 8, status: 'active', token_version: 3 },
       data: { token_version: { increment: 1 }, refresh_token_hash: null },
-      select: { id: true, phone: true, company_id: true, role: true, token_version: true },
     })
-    expect(tx.users.update).toHaveBeenNthCalledWith(2, {
+    expect(tx.users.update).toHaveBeenCalledWith({
       where: { id: 8 },
       data: { refresh_token_hash: tokenHash('new-refresh-token') },
       select: { id: true },
@@ -188,3 +187,27 @@ describe('AuthService refresh-token rotation', () => {
   })
 })
 
+
+describe('AuthService invitation consumption', () => {
+  it('requires the invitation to remain valid when activation is written', async () => {
+    const users = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) }
+    const prisma = {
+      users: { findFirst: jest.fn().mockResolvedValue({
+        id: 8, status: 'invited', token_version: 3,
+        invite_expires_at: new Date(Date.now() + 60000),
+      }) },
+      $transaction: jest.fn(async callback => callback({ users })),
+    }
+    const jwt = { sign: jest.fn() }
+    const service = new AuthService(prisma as any, jwt as any, {} as any, {} as any, {} as any)
+    await expect(service.acceptInvite({ token: 'test-invite', password: 'test-password' }))
+      .rejects.toThrow('Invalid or already used invitation')
+    expect(users.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        id: 8, status: 'invited', invite_token: 'test-invite', token_version: 3,
+        invite_expires_at: { gt: expect.any(Date) },
+      },
+    }))
+    expect(jwt.sign).not.toHaveBeenCalled()
+  })
+})

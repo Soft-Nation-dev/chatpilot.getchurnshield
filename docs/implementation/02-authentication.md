@@ -113,3 +113,7 @@ Continue on `cloud-work`. Implement purpose-separated OTP storage and atomic con
 - Regression tests cover normal rotation, replay revocation and one-time legacy upgrade.
 
 Still open: browser storage/cookie review, a multi-device session model if required, full log audit and production migration/rollout validation. Existing clients may need to log in again after rollout if their legacy refresh token cannot be upgraded.
+
+### Invitation acceptance and session issuance
+
+Activation now conditionally consumes a still-valid invitation in the same transaction that establishes the session. A login that overlaps password reset or revocation must still match the credential version when the new session is written. Regression coverage checks the activation predicates and that an unsuccessful claim cannot issue tokens. Disposable database concurrency validation remains open.

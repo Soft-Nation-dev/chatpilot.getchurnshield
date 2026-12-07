@@ -5,6 +5,7 @@ import {
   forwardRef,
   Logger,
 } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { JwtService } from '@nestjs/jwt'
 import * as bcrypt from 'bcrypt'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
@@ -484,24 +485,27 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(dto.password, 10)
 
-    const updated = await this.prisma.users.update({
-      where: { id: user.id },
-      data: {
-        password: hashedPassword,
-        status: 'active',
-        invite_token: null,
-        invite_expires_at: null,
-      },
-      select: {
-        id: true,
-        phone: true,
-        company_id: true,
-        role: true,
-        token_version: true,
-      },
+    return this.prisma.$transaction(async tx => {
+      const accepted = await tx.users.updateMany({
+        where: {
+          id: user.id,
+          status: 'invited',
+          invite_token: dto.token,
+          invite_expires_at: { gt: new Date() },
+          token_version: user.token_version,
+        },
+        data: {
+          password: hashedPassword,
+          status: 'active',
+          invite_token: null,
+          invite_expires_at: null,
+        },
+      })
+      if (accepted.count !== 1) {
+        throw new UnauthorizedException('Invalid or already used invitation')
+      }
+      return this.startTokenFamily(tx, user.id, user.token_version)
     })
-
-    return this.issueTokens(updated)
   }
 
   private generateTokens(user: {
@@ -545,29 +549,29 @@ export class AuthService {
     // A fresh login starts a new single-device refresh-token family. Increment
     // the token version first so an older device's token is rejected as stale,
     // rather than being mistaken for a replay of the new session.
-    return this.prisma.$transaction(async tx => {
-      const current = await tx.users.update({
-        where: { id: user.id },
-        data: {
-          token_version: { increment: 1 },
-          refresh_token_hash: null,
-        },
-        select: {
-          id: true,
-          phone: true,
-          company_id: true,
-          role: true,
-          token_version: true,
-        },
-      })
-      const tokens = this.generateTokens(current)
-      await tx.users.update({
-        where: { id: user.id },
-        data: { refresh_token_hash: this.refreshTokenDigest(tokens.refresh_token) },
-        select: { id: true },
-      })
-      return tokens
+    return this.prisma.$transaction(tx =>
+      this.startTokenFamily(tx, user.id, user.token_version),
+    )
+  }
+
+  private async startTokenFamily(tx: Prisma.TransactionClient, id: number, version: number) {
+    const claimed = await tx.users.updateMany({
+      where: { id, status: 'active', token_version: version },
+      data: { token_version: { increment: 1 }, refresh_token_hash: null },
     })
+    if (claimed.count !== 1) throw new UnauthorizedException('Please sign in again')
+
+    const current = await tx.users.findUniqueOrThrow({
+      where: { id },
+      select: { id: true, phone: true, company_id: true, role: true, token_version: true },
+    })
+    const tokens = this.generateTokens(current)
+    await tx.users.update({
+      where: { id },
+      data: { refresh_token_hash: this.refreshTokenDigest(tokens.refresh_token) },
+      select: { id: true },
+    })
+    return tokens
   }
 
   private refreshTokenDigest(token: string): string {
