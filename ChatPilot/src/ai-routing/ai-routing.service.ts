@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { generateText, stepCountIs, ToolSet } from 'ai'
 import { PrismaService } from 'src/prisma/prisma.service'
@@ -20,7 +21,7 @@ import { AiProviderAdapterService } from './ai-provider-adapter.service'
 import { sanitizeCustomerOutput } from './customer-output-guard'
 
 type StickyRoute = { provider: AiProviderName; expiresAt: number }
-type ToolExecution = { name: string; result: unknown }
+type ToolExecution = { name: string; result: unknown; key: string }
 
 const STICKY_TTL_MS = 15 * 60 * 1000
 
@@ -43,6 +44,7 @@ export class AiRoutingService {
       options.routingKey,
     )
     const executedTools: ToolExecution[] = []
+    const toolExecutionCache = new Map<string, Promise<unknown>>()
     let lastError: unknown = null
 
     for (let index = 0; index < candidates.length; index++) {
@@ -55,8 +57,8 @@ export class AiRoutingService {
       try {
         const model = this.providers.createModel(candidate)
         const tools = executedTools.length
-          ? this.toolsForProviderRetry(options.tools, executedTools)
-          : this.trackToolExecutions(options.tools, executedTools)
+          ? this.toolsForProviderRetry(options.tools, executedTools, toolExecutionCache)
+          : this.trackToolExecutions(options.tools, executedTools, toolExecutionCache)
         const completedActions = executedTools.length
           ? `\n\nActions already completed during this turn. Do not repeat them or call more tools. Respond naturally using these results:\n${executedTools
               .map(
@@ -280,6 +282,7 @@ export class AiRoutingService {
   private trackToolExecutions(
     tools: ToolSet | undefined,
     executions: ToolExecution[],
+    cache: Map<string, Promise<unknown>> = new Map(),
   ): ToolSet | undefined {
     if (!tools) return undefined
     return Object.fromEntries(
@@ -290,8 +293,20 @@ export class AiRoutingService {
           {
             ...tool,
             execute: async (args: unknown, callOptions: unknown) => {
-              const result = await tool.execute(args, callOptions)
-              executions.push({ name, result })
+              const serializedArgs = JSON.stringify(args ?? null)
+              const key = `${name}:${createHash('sha256').update(serializedArgs).digest('hex')}`
+              let pending = cache.get(key)
+              if (!pending) {
+                // Keep rejected promises in this per-turn cache too: a tool
+                // whose external side effect may have succeeded must not be
+                // executed a second time after an ambiguous failure.
+                pending = Promise.resolve().then(() => tool.execute(args, callOptions))
+                cache.set(key, pending)
+              }
+              const result = await pending
+              if (!executions.some(execution => execution.key === key)) {
+                executions.push({ name, key, result })
+              }
               return result
             },
           },
@@ -303,6 +318,7 @@ export class AiRoutingService {
   private toolsForProviderRetry(
     tools: ToolSet | undefined,
     executions: ToolExecution[],
+    cache: Map<string, Promise<unknown>> = new Map(),
   ): ToolSet | undefined {
     if (!tools || !executions.length) return undefined
 
@@ -317,6 +333,7 @@ export class AiRoutingService {
       return this.trackToolExecutions(
         { send_property_media: tools.send_property_media } as ToolSet,
         executions,
+        cache,
       )
     }
     return undefined
