@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateCompanyDto } from '../company/dto/create-company.dto'
 import { companies, contacts, messages, Prisma } from '@prisma/client'
@@ -94,7 +94,10 @@ export class ContactService {
 
   async sendMessageToCompany(contact: Contact, text: string): Promise<void> {
     const company = contact.companies
-    await this._sendMessage(contact, Number(company.phone), text)
+    const wbId = await this._sendMessage(contact, Number(company.phone), text)
+    if (!wbId) {
+      throw new ServiceUnavailableException('WhatsApp did not confirm message acceptance')
+    }
   }
 
   async archiveContact(contactId: number) {
@@ -190,6 +193,9 @@ export class ContactService {
       mediaUrl,
       isFromLid,
     )
+    if (!wbId) {
+      throw new ServiceUnavailableException('WhatsApp did not confirm message acceptance')
+    }
     await this.saveOutgoingMessage(
       self,
       text,
