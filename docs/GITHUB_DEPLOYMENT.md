@@ -11,6 +11,8 @@ Repository: <https://github.com/Soft-Nation-dev/chatpilot.getchurnshield>
 - Every push and pull request runs the API tests and builds all three apps
   through `.github/workflows/ci.yml`.
 
+Backup and staging restore procedures are documented in [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md). These scripts are not scheduled or production-executed until a staging restore rehearsal and owner-approved retention policy are completed.
+
 ## Required GitHub Actions secrets
 
 Configure these in **Settings → Secrets and variables → Actions**:
