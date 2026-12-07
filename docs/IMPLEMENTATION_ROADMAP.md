@@ -10,8 +10,9 @@
 - All development work goes to `cloud-work`; do not create per-feature branches.
 - Keep changes grouped into reviewable batches and commit them to `cloud-work`.
 - Run the most relevant tests, builds, lint and security checks available for each batch.
-- Do not merge to `main` unless the applicable CI checks pass.
-- A successful merge can trigger production deployment; verify deployment separately.
+- Do not merge any further implementation changes into `main` until all remaining implementation groups (2–10) are complete, tested and reviewed as an integrated release.
+- CI success is necessary but not sufficient for the final merge; complete code review, migration/configuration review and release-readiness checks first.
+- After the single final merge, verify deployment separately. Do not use `main` as an intermediate integration branch.
 - Never expose secret values in source, logs, commits or this roadmap.
 - Do not run production migrations, rotate credentials, delete customer data, reset WhatsApp sessions, deploy manually, or change external services without explicit task-specific approval.
 - Update this file whenever a task changes status, a decision is made, or a batch is committed/validated.
@@ -26,6 +27,10 @@
 6. Keep Baileys for now and stabilize it. Revisit the official WhatsApp Business Platform as a future option.
 7. Add an automatic-publishing setting/toggle on the Content page. Default to manual approval until the owner explicitly enables automatic publishing.
 8. Do not rewrite the platform. Retain NestJS, Next.js, PostgreSQL/Prisma, Redis/BullMQ, Cloudflare, Docker and the existing modular service boundaries unless evidence requires a targeted change.
+
+## Required implementation records
+
+Maintain the individual group records under `docs/implementation/` as work progresses. Group 1 and Group 2 assessment records are now present at `docs/implementation/01-security.md` and `docs/implementation/02-authentication.md`. Create records 03–10 when those groups begin; keep each record synchronized with this roadmap.
 
 ## Priority definitions
 
@@ -66,14 +71,17 @@
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
 
+**Completion record:** PR #1 merged as `86f308a8a4aa1e27865f50ed280e174fb75421b0`. The merge commit's validation, backend deployment and frontend deployment workflows all completed successfully (runs 47808642856, 47808642835 and 47808642948). This confirms CI/deployment workflow success, not full production verification. The remaining audit, live Meta/R2/media checks and end-to-end permission checks remain open. See `docs/implementation/01-security.md`.
+
 **Batch 1 note:** Prior commits implement signed private-media access and explicit marketing publication controls, including document-page derivatives. End-to-end privacy checks, remote-fetch restrictions and a complete route/role audit remain open. CI run 47780944522 passed API tests/build, WB tests/build and frontend build at `40383a1a73a0085e2e3ce63fafc719be3133096a`; this is not a production verification. Subsequent CI runs 47786696248, 47788627603, 47788951330, 47789331826 and 47790019853 passed. This batch also adds safe Buyer Finder settings writes, removes global scan metadata from tenant responses, and restricts settings/manual scan roles; CI 47790855491 passed. Chat attachments now use message-bound expiring links, generic static uploads are disabled, and AI history uses only signed stored chat images; CI 47791321900 passed. Contact bot/lifecycle mutation responses now acknowledge operations without returning internal database rows; company scope fails closed on invalid IDs; authenticated webhook and contact-list requests have basic validation/bounds. Latest changes require CI. Legacy non-image chat attachments stored only in free text remain hidden until a structured attachment model is added. Before a production merge, verify the configured shared `chatPilot_API_KEY` matches between services, verify `ADMIN_SECRET`, confirm `COLD_OUTREACH_ENABLED` remains false, and review the remaining media publication migration (blanket phone grant migration removed) and media privacy behavior with production-equivalent fixtures. Do not expose values or bypass checks.
 
 ## Batch 2 — Authentication and account protection (P0)
 
 - [ ] Generate OTPs with a cryptographically secure random source.
-- [ ] Hash OTPs at rest; enforce expiry, one-time use, resend cooldown and verification attempt limits.
-- [ ] Avoid account enumeration in password-recovery responses.
-- [ ] Increment token/session version after password reset and other security-sensitive events.
+- [ ] Hash OTPs at rest; enforce expiry, atomic one-time use, resend cooldown and verification attempt limits.
+- [ ] Separate password-recovery OTP state from company-deletion OTP state; both flows currently share `users.otp_code` and `users.otp_expires_at`.
+- [ ] Avoid account enumeration in password-recovery responses; current recovery endpoint distinguishes unknown phone numbers.
+- [ ] Increment token/session version after password reset and other security-sensitive events; current password-reset path does not increment `token_version`.
 - [ ] Review access/refresh-token lifecycle, cookie flags and browser storage.
 - [ ] Remove hardcoded company assumptions from recovery and account flows.
 - [ ] Separate encryption keys from JWT signing secrets; design versioned key rotation before changing existing encrypted data.
@@ -188,3 +196,4 @@
 | 2026-12-07 | Tenant media and legacy leads | PR #1 | New CI required | Configured origin and company path checks, bounded PDF fetch, scoped legacy lead history/mutations, default-off cold outreach, chat sender redaction |
 | 2026-12-07 | Bidirectional gateway auth and outbound media | PR #1 | New CI required | WB routes require service auth, authenticated health check, media allowlist and redirect/size limits; deploy preflight checks configuration before migration |
 | 2026-12-07 | Tenant-bound signing and publication | PR #1 | New CI required | Property/media signatures restricted to tenant paths, source PDFs cannot become public, content publisher requires owned registered images, privileged publication restricted |
+| 2026-12-07 | Group 1 documentation and Group 2 assessment | `942845d` / `a985cc5` | Repository source review; merge workflows 47808642856, 47808642835 and 47808642948 succeeded | Added `docs/implementation/01-security.md` and `02-authentication.md`; confirmed Group 2 OTP plaintext storage, weak randomness, missing cooldown/attempt limits, account enumeration, non-atomic reuse, shared deletion/recovery OTP fields, and missing password-reset token-version increment. Group 2 implementation remains outstanding. |
