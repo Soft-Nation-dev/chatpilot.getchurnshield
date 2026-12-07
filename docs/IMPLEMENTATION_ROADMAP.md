@@ -85,13 +85,13 @@ Maintain the individual group records under `docs/implementation/` as work progr
 - [x] Return a generic password-recovery response for known and unknown phone numbers.
 - [x] Increment `token_version` atomically with successful password reset.
 - [x] Replace hardcoded OTP sender company ID with `OTP_DELIVERY_COMPANY_ID` configuration (default remains 1 for backward compatibility).
-- [ ] Review refresh-token lifecycle/rotation, cookie flags and browser storage.
-- [ ] Separate data-encryption keys from JWT signing secrets; design versioned migration before changing existing ciphertext.
-- [ ] Encrypt sensitive WhatsApp session credentials and state at rest.
-- [ ] Complete log redaction for tokens, OTPs, phone numbers and customer message content.
-- [x] Add focused OTP helper, recovery, token-version and company-deletion challenge regression tests; CI result pending.
+- [ ] Review refresh-token rotation/replay behavior, cookie flags and browser storage; password-reset token-version revocation is implemented, rotation remains open.
+- [x] Add versioned data-key support (`enc:v2`) while retaining legacy `enc:v1` decryption with `JWT_SECRET`; configure `DATA_ENCRYPTION_KEY` before release.
+- [x] Encrypt persisted Baileys credentials and Signal keys with AES-256-GCM; require `WHATSAPP_SESSION_ENCRYPTION_KEY` and migrate legacy rows on next state save.
+- [ ] Complete the full log audit; selected pairing-code, phone and session-object logs have been redacted.
+- [x] Add focused OTP, challenge, message-key and WhatsApp-session encryption tests; API/WB tests and builds plus frontend build passed in CI run 47821367518.
 
-**Batch 2 status:** Partial implementation is committed to `cloud-work` and held in draft PR #2. The CI run `47820297227` was in progress at the last check; do not treat this group as tested or complete until the run passes and remaining encryption/session/logging work is finished. `OTP_HASH_SECRET` (minimum 32 characters, distinct from JWT keys) must be configured in the backend deployment environment before OTP issuance is enabled. See `docs/implementation/02-authentication.md`.
+**Batch 2 status:** Substantial partial implementation is committed to `cloud-work` and held in draft PR #2. CI run `47821367518` passed API tests/build, WhatsApp gateway tests/build and frontend build. Group 2 remains incomplete: refresh-token replay/rotation review, full log audit, production migration validation and deployment key provisioning remain open. Configure distinct random secrets (32+ characters) for `OTP_HASH_SECRET`, `DATA_ENCRYPTION_KEY` and `WHATSAPP_SESSION_ENCRYPTION_KEY` before release; no production secret changes or deployment have been performed. See `docs/implementation/02-authentication.md`.
 
 ## Batch 3 — Deployment and disaster recovery (P1)
 
@@ -203,3 +203,4 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 1 documentation and Group 2 assessment | `942845d` / `a985cc5` | Repository source review; merge workflows 47808642856, 47808642835 and 47808642948 succeeded | Added `docs/implementation/01-security.md` and `02-authentication.md`; confirmed Group 2 OTP plaintext storage, weak randomness, missing cooldown/attempt limits, account enumeration, non-atomic reuse, shared deletion/recovery OTP fields, and missing password-reset token-version increment. |
 
 | 2026-12-07 | Group 2 OTP hardening checkpoint | Draft PR #2 / `5833e91` (current code checkpoint) | CI run 47820297227 pending at last check | Added purpose-scoped OTP challenge table/migration, secure OTP helper, password recovery and company-deletion challenge separation, generic recovery response, bounded attempts/expiry/cooldown, token-version increment, configurable delivery sender and focused tests. Not merged, deployed or production-verified; refresh-token review, encryption-key separation, WhatsApp credential encryption, full log audit and race-safe resend validation remain open. |
+| 2026-12-07 | Group 2 encryption and log-hardening checkpoint | CI run `47821367518` / commit `00df88f` | API tests + build passed; WB tests + build passed; frontend build passed | Added versioned data-key encryption with legacy v1 read support, AES-GCM encryption of Baileys credentials/Signal keys, serialized OTP resend issuance and selected WhatsApp log redaction. PR #2 remains draft/unmerged; deployment secrets and live migration/session verification remain outstanding. |
