@@ -27,14 +27,14 @@ export class ContentAutomationService {
         posting_times: DEFAULT_TIMES.slice(0, 2),
         posting_days: DEFAULT_DAYS,
       },
-      update: { approval_required: true },
+      update: {},
     })
     if (settings.posts_per_day >= 2 && settings.posts_per_day <= 3) {
       return settings
     }
     return this.prisma.content_automation_settings.update({
       where: { company_id: companyId },
-      data: { posts_per_day: 2, approval_required: true },
+      data: { posts_per_day: 2 },
     })
   }
 
@@ -56,7 +56,8 @@ export class ContentAutomationService {
         posting_times: dto.posting_times ?? DEFAULT_TIMES.slice(0, 2),
         posting_days: dto.posting_days ?? DEFAULT_DAYS,
         platforms: dto.platforms ?? 'facebook,instagram',
-        approval_required: true,
+        approval_required: dto.auto_publish_enabled === true ? false : true,
+        auto_publish_enabled: dto.auto_publish_enabled ?? false,
         property_ratio: dto.property_ratio ?? 100,
         min_reuse_days: dto.min_reuse_days ?? 14,
         timezone: dto.timezone ?? 'Africa/Lagos',
@@ -73,7 +74,12 @@ export class ContentAutomationService {
           ? {}
           : { posting_days: dto.posting_days }),
         ...(dto.platforms === undefined ? {} : { platforms: dto.platforms }),
-        approval_required: true,
+        ...(dto.auto_publish_enabled === undefined
+          ? {}
+          : {
+              auto_publish_enabled: dto.auto_publish_enabled,
+              approval_required: !dto.auto_publish_enabled,
+            }),
         ...(dto.property_ratio === undefined
           ? {}
           : { property_ratio: dto.property_ratio }),
@@ -269,8 +275,9 @@ export class ContentAutomationService {
         type: 'content_drafts_ready',
         severity: 'success',
         title: `${created.length} content draft${created.length === 1 ? '' : 's'} ready`,
-        message:
-          'Your automatic content plan has been prepared and is waiting for approval.',
+        message: settings.auto_publish_enabled
+          ? 'Your automatic content plan has been prepared for scheduled publishing.'
+          : 'Your automatic content plan has been prepared and is waiting for approval.',
         entity: 'content',
         dedupeKey: `content-plan:${localDate}`,
       })
