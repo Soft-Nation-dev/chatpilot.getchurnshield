@@ -34,7 +34,8 @@ describe('ContactRedactionService', () => {
     expect(result.messages[0].message).not.toContain('/uploads/chat-media/')
     expect(result.messages[0].sender_phone).toBe('234••••••5678')
     expect(result.messages[0].image_url).toBeNull()
-    expect(service.redactForUser(contact, { ...agent, canViewContactPhone: true })).toEqual(contact)
+    expect(service.redactForUser(contact, { ...agent, canViewContactPhone: true }).phone).toBe(contact.phone)
+    expect(service.redactForUser(contact, { ...agent, canViewContactPhone: true }).messages[0].message).not.toContain('/uploads/chat-media/')
   })
 
   it('does not redact phone numbers for owners and managers', () => {

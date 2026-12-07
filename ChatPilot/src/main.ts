@@ -7,6 +7,8 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { AppModule } from './app.module'
 import { CompanyService } from './company/company.service'
+import { PrismaService } from './prisma/prisma.service'
+import { legacyChatMediaPath, verifyChatMediaUrl } from './common/chat-media-access'
 import { ValidationPipe } from '@nestjs/common'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 
@@ -51,13 +53,39 @@ async function bootstrap() {
         String(req.headers?.['chatpilot-api-key'] || ''),
       )
       if (!access.allowed) return res.sendStatus(404)
+      if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(404)
       if (!access.is_public) res.setHeader('Cache-Control', 'private, no-store')
-      return next()
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      return res.sendFile(key.slice('uploads/'.length), { root: uploadsDir, dotfiles: 'deny' }, (err: any) => {
+        if (err && !res.headersSent) res.sendStatus(404)
+      })
     } catch {
       return res.sendStatus(404)
     }
   })
-  app.useStaticAssets(uploadsDir, { prefix: '/uploads/' })
+  // Raw upload paths are never served by a generic static-file fallback.
+  const prisma = app.get(PrismaService)
+  app.use('/api/v1/chat-attachments', async (req: any, res: any) => {
+    try {
+      if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(404)
+      const match = /^\/(\d+)$/.exec(req.path)
+      const id = match ? Number(match[1]) : 0
+      if (!verifyChatMediaUrl(id, String(req.query?.exp || ''), String(req.query?.sig || ''))) return res.sendStatus(404)
+      const message = await prisma.messages.findUnique({
+        where: { id },
+        select: { image_url: true },
+      })
+      const path = legacyChatMediaPath(message?.image_url)
+      if (!path) return res.sendStatus(404)
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.setHeader('Referrer-Policy', 'no-referrer')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      return res.sendFile(path, { root: uploadsDir, dotfiles: 'deny' }, (err: any) => {
+        if (err && !res.headersSent) res.sendStatus(404)
+      })
+    } catch { return res.sendStatus(404) }
+  })
+  app.use('/uploads', (_req: any, res: any) => res.sendStatus(404))
 
   app.setGlobalPrefix('api/v1')
   if (!isProduction) {

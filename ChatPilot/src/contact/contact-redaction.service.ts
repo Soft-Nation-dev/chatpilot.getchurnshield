@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { createChatMediaUrl, stripLegacyChatMediaUrls } from 'src/common/chat-media-access'
 
 export type RequestUser = {
   userId: number
@@ -19,7 +20,7 @@ function mask(
 type PhoneValue = string | bigint | number | null | undefined
 
 function redactText(value: string, phones: PhoneValue[]): string {
-  let result = value.replace(/https?:\/\/[^\s\])"'<>]*\/uploads\/chat-media\/[^\s\])"'<>]*/gi, '[private attachment]')
+  let result = stripLegacyChatMediaUrls(value)
   const numbers = new Set<string>()
   for (const phone of phones) {
     if (phone == null) continue
@@ -55,8 +56,12 @@ export class ContactRedactionService {
     contact: T,
     user: RequestUser | undefined,
   ): T {
-    if (!contact || !this.shouldRedact(user)) return contact
+    if (!contact) return contact
     const redacted: Record<string, any> = { ...contact }
+    if (Array.isArray(contact.messages)) {
+      redacted.messages = this.redactMessagesForUser(contact.messages, user, [contact.phone, contact.lid])
+    }
+    if (!this.shouldRedact(user)) return redacted as T
     redacted.phone = this.redactPhoneForUser(contact.phone, user)
     redacted.lid = this.redactPhoneForUser(contact.lid, user)
     if ('whatsapp_profile_name' in contact) redacted.whatsapp_profile_name = null
@@ -64,9 +69,9 @@ export class ContactRedactionService {
     for (const key of ['name', 'qualification_notes', 'notes', 'raw_text', 'photo_url']) {
       if (typeof contact[key] === 'string') redacted[key] = redactText(contact[key], phones)
     }
-    if (Array.isArray(contact.messages)) {
-      redacted.messages = this.redactMessagesForUser(contact.messages, user, phones)
-    }
+    // Internal AI memory and scheduling payloads are not dashboard fields.
+    delete redacted.conversation_state
+    delete redacted.schedule_event
     return redacted as T
   }
 
@@ -75,23 +80,23 @@ export class ContactRedactionService {
   }
 
   redactMessagesForUser<T extends Record<string, any>>(messages: T[], user: RequestUser | undefined, phones: PhoneValue[] = []): T[] {
-    if (!this.shouldRedact(user)) return messages
-    return messages.map(message => ({
-      ...message,
-      message: typeof message.message === 'string' ? redactText(message.message, [...phones, message.sender_phone]) : message.message,
-      sender_phone: this.redactPhoneForUser(message.sender_phone, user),
-      // Legacy chat-media paths include the customer phone number. Do not
-      // expose them to restricted users until an opaque authenticated URL exists.
-      image_url: typeof message.image_url === 'string' && message.image_url.includes('/uploads/chat-media/')
-        ? null : message.image_url,
-    }))
+    const restricted = this.shouldRedact(user)
+    return messages.map(message => {
+      const legacyMedia = typeof message.image_url === 'string' && message.image_url.includes('/uploads/chat-media/')
+      const text = typeof message.message === 'string' ? stripLegacyChatMediaUrls(message.message) : message.message
+      return {
+        ...message,
+        message: restricted && typeof text === 'string' ? redactText(text, [...phones, message.sender_phone]) : text,
+        sender_phone: restricted ? this.redactPhoneForUser(message.sender_phone, user) : message.sender_phone,
+        image_url: legacyMedia ? createChatMediaUrl(message.id, message.image_url) : message.image_url,
+      }
+    })
   }
 
   redactManyForUser<T extends Record<string, any>>(
     contacts: T[],
     user: RequestUser | undefined,
   ): T[] {
-    if (!this.shouldRedact(user)) return contacts
     return contacts.map(c => this.redactForUser(c, user))
   }
 }

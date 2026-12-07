@@ -16,6 +16,7 @@ import {
   encryptMessage,
 } from 'src/common/crypto/message-crypto'
 import { encryptContactFields } from 'src/common/crypto/contact-crypto'
+import { createChatMediaUrl, stripLegacyChatMediaUrls } from 'src/common/chat-media-access'
 
 const MEDIA_TYPE_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -258,7 +259,7 @@ export class ContactService {
       content: [
         {
           type: 'text',
-          text: msg.message,
+          text: stripLegacyChatMediaUrls(msg.message),
         },
       ],
     }))
@@ -277,7 +278,7 @@ export class ContactService {
       for (let i = messages.length - 1; i >= 0; i--) {
         if (attachable.size >= budget) break
         const msg = messages[i]
-        if (msg.author_type === AUTHOR_TYPE.HUMAN && msg.image_url) {
+        if (msg.author_type === AUTHOR_TYPE.HUMAN && createChatMediaUrl(msg.id, msg.image_url)) {
           attachable.add(msg.id)
         }
       }
@@ -286,22 +287,23 @@ export class ContactService {
     return messages.map(msg => {
       const role = msg.author_type === AUTHOR_TYPE.HUMAN ? 'user' : 'assistant'
       const isImage = role === 'user' && !!msg.image_url
-      const attached = isImage && attachable.has(msg.id)
+      const attachment = isImage && attachable.has(msg.id) ? createChatMediaUrl(msg.id, msg.image_url) : null
+      const attached = Boolean(attachment)
 
       const content: AiChatMessage['content'] = [
         {
           type: 'text',
           text:
             isImage && !attached
-              ? `${msg.message}\n[image previously sent: ${msg.image_url}]`
-              : msg.message,
+              ? `${stripLegacyChatMediaUrls(msg.message)}\n[image previously sent]`
+              : stripLegacyChatMediaUrls(msg.message),
         },
       ]
 
-      if (attached) {
+      if (attachment) {
         content.push({
           type: 'file',
-          data: new URL(msg.image_url as string),
+          data: new URL(attachment),
           mediaType: inferMediaType(msg.image_url as string),
         })
       }
