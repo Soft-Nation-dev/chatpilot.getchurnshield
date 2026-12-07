@@ -156,7 +156,6 @@ export class BillingService {
           totalNgn: quote.totalNgn,
           remainingNgn: quote.remainingNgn,
           durationMonths: quote.durationMonths,
-          email: input.email,
         },
       },
     })
@@ -167,7 +166,7 @@ export class BillingService {
         : await this.initializeFlutterwave(transaction.id, reference, quote.amountNgn, input.email, input.name || company.name)
       await this.prisma.billing_transactions.update({
         where: { id: transaction.id },
-        data: { checkout_url: checkout.url, provider_transaction_id: checkout.providerId || null },
+        data: { checkout_url: checkout.url },
       })
       return {
         reference,
@@ -280,6 +279,7 @@ export class BillingService {
             company_id: transaction.company_id,
             plan_code: transaction.plan_code,
             payment_type: 'setup_deposit',
+            billing_cycle: input.cycle,
             status: 'paid',
           },
           select: { id: true },
@@ -352,7 +352,7 @@ export class BillingService {
     amountNgn: number,
     email: string,
     companyName: string,
-  ): Promise<{ url: string; providerId?: string }> {
+  ): Promise<{ url: string }> {
     const secret = process.env.PAYSTACK_SECRET_KEY
     if (!secret) throw new ServiceUnavailableException('Paystack is not configured')
     const response = await this.requestJson('https://api.paystack.co/transaction/initialize', {
@@ -370,7 +370,7 @@ export class BillingService {
     if (!response?.status || !response?.data?.authorization_url) {
       throw new ServiceUnavailableException('Paystack checkout initialization failed')
     }
-    return { url: response.data.authorization_url, providerId: response.data.access_code }
+    return { url: response.data.authorization_url }
   }
 
   private async initializeFlutterwave(
