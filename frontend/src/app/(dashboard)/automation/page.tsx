@@ -29,6 +29,7 @@ type AutomationSettings = {
   posting_days: number[] | null
   platforms: string
   approval_required: boolean
+  auto_publish_enabled: boolean
   property_ratio: number
   min_reuse_days: number
   timezone: string
@@ -41,6 +42,7 @@ const defaults: AutomationSettings = {
   posting_days: [1, 2, 3, 4, 5, 6, 7],
   platforms: 'facebook,instagram',
   approval_required: true,
+  auto_publish_enabled: false,
   property_ratio: 100,
   min_reuse_days: 14,
   timezone: 'Africa/Lagos',
@@ -50,10 +52,10 @@ const weekdays = [
   [1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun'],
 ] as const
 
-function Toggle({ checked, onChange, label, description }: { checked: boolean; onChange: (value: boolean) => void; label: string; description: string }) {
-  return <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4">
+function Toggle({ checked, onChange, label, description, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; label: string; description: string; disabled?: boolean }) {
+  return <label className={disabled ? 'flex cursor-not-allowed items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 opacity-70' : 'flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4'}>
     <span><span className="block text-sm font-semibold text-slate-900">{label}</span><span className="mt-1 block text-xs leading-relaxed text-slate-500">{description}</span></span>
-    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} /></button>
+    <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)} className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} /></button>
   </label>
 }
 
@@ -111,13 +113,16 @@ export default function ContentAutomationPage() {
     try {
       const payload = {
         ...settings,
-        approval_required: true,
+        approval_required: !settings.auto_publish_enabled,
+        auto_publish_enabled: settings.auto_publish_enabled,
         posting_times: times.slice(0, settings.posts_per_day),
         posting_days: settings.posting_days || defaults.posting_days,
       }
       const response = await api.put(`/companies/${companyId}/content-automation`, payload)
       setSettings({ ...defaults, ...response.data })
-      setNotice('Automation settings saved. Every generated post will remain a draft until approved.')
+      setNotice(settings.auto_publish_enabled
+        ? 'Automation settings saved. New posts will be approved for automatic publishing at their scheduled times.'
+        : 'Automation settings saved. Every generated post will remain a draft until approved.')
       return true
     } catch (cause) {
       setError(getErrorMessage(cause, 'Could not save automation settings.'))
@@ -166,9 +171,10 @@ export default function ContentAutomationPage() {
     <form onSubmit={save} className="space-y-6">
       <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm lg:p-6">
         <h3 className="font-semibold text-slate-900">Safety and status</h3>
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <Toggle checked={settings.enabled} onChange={value => update('enabled', value)} label="Automatic draft planning" description="When enabled, ChatPilot prepares each day’s drafts shortly after 00:00 in your company time zone." />
-          <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" /><span><span className="block text-sm font-semibold text-emerald-900">Human approval is always required</span><span className="mt-1 block text-xs leading-relaxed text-emerald-700">Automation creates drafts only. Nothing can publish until a team member approves it.</span></span></div>
+        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <Toggle checked={settings.enabled} onChange={value => update('enabled', value)} label="Automatic draft planning" description="When enabled, ChatPilot prepares each day’s posts shortly after 00:00 in your company time zone." />
+          <Toggle checked={settings.auto_publish_enabled} onChange={value => update('auto_publish_enabled', value)} disabled={user?.role !== 'owner'} label="Automatic publishing" description="Owner-only. When enabled, new generated posts are approved and published at their scheduled times. Leave OFF for manual review." />
+          <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" /><span><span className="block text-sm font-semibold text-emerald-900">{settings.auto_publish_enabled ? 'Automatic publishing is enabled' : 'Manual approval is enabled'}</span><span className="mt-1 block text-xs leading-relaxed text-emerald-700">{settings.auto_publish_enabled ? 'New automatic posts will be approved by the scheduler and published at their scheduled times.' : 'Generated posts remain drafts until an owner or manager approves them.'}</span></span></div>
         </div>
       </section>
 
