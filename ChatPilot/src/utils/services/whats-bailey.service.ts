@@ -31,6 +31,14 @@ export class WhatsBaileyService {
     }
   }
 
+  private requestOptions(timeout: number = 15000) {
+    return {
+      headers: { 'Content-Type': 'application/json', 'chatPilot-api-key': this.config.chatPilotApiKey },
+      timeout,
+      maxRedirects: 0,
+    }
+  }
+
   private unavailable(operation: string, error: unknown): never {
     if (error instanceof HttpException) throw error
 
@@ -61,10 +69,7 @@ export class WhatsBaileyService {
   ): Promise<string | null> {
     const url = `${this.serverUrl}/api/v1/whatsapp/${company.session_id}/send-message`
 
-    const config = {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: 50000,
-    }
+    const config = this.requestOptions(50000)
 
     const requestData: any = imageUrl
       ? {
@@ -82,7 +87,7 @@ export class WhatsBaileyService {
         }
 
     this.logger.log('URL:', url)
-    this.logger.log('Sending Bailey message:', requestData)
+    this.logger.debug('Sending WhatsApp message')
 
     try {
       const response = await axios.post(url, requestData, config)
@@ -118,7 +123,7 @@ export class WhatsBaileyService {
       const response = await axios.post(
         url,
         { number: phone },
-        { timeout: 15000 },
+        this.requestOptions(),
       )
       if (response.status === 201 && response.data?.length > 0) {
         const lid: string | null = response.data[0]?.lid ?? null
@@ -152,7 +157,7 @@ export class WhatsBaileyService {
       }
       const url = `${this.serverUrl}/api/v1/whatsapp/sessions/${company.session_id}/status`
       this.logger.log('URL:', url)
-      const response = await axios.get(url, { timeout: 15000 })
+      const response = await axios.get(url, this.requestOptions())
 
       if (response.status !== 200) {
         this.logger.error('error while fetching bailey session status', {
@@ -200,7 +205,7 @@ export class WhatsBaileyService {
     const url = `${this.serverUrl}/api/v1/whatsapp/sessions/qrcode/${company.session_id}`
 
     try {
-      const response = await axios.get(url, { timeout: 15000 })
+      const response = await axios.get(url, this.requestOptions())
       if (response.status !== 200 || !response.data.success) {
         throw new ServiceUnavailableException(
           response.data?.message || 'WhatsApp QR code is not ready yet',
@@ -240,7 +245,7 @@ export class WhatsBaileyService {
     }
 
     try {
-      const response = await axios.post(url, body, { timeout: 75000 })
+      const response = await axios.post(url, body, this.requestOptions(75000))
 
       if (response.status !== 201 || !response.data?.success) {
         const message =
@@ -249,7 +254,7 @@ export class WhatsBaileyService {
         return { success: false, message }
       }
 
-      this.logger.log('Session started successfully:', response.data)
+      this.logger.log('WhatsApp session started successfully')
       return response.data
     } catch (error) {
       return this.unavailable('session start', error)
@@ -263,7 +268,7 @@ export class WhatsBaileyService {
   }> {
     try {
       const url = `${this.serverUrl}/api/v1/whatsapp/sessions/pairingcode/${company.session_id}`
-      const response = await axios.get(url, { timeout: 15000 })
+      const response = await axios.get(url, this.requestOptions())
       return response.data
     } catch (error) {
       return this.unavailable('pairing-code request', error)
@@ -284,7 +289,7 @@ export class WhatsBaileyService {
       number: contactNumber,
       session: company.session_id,
     }
-    const response = await axios.post(url, body)
+    const response = await axios.post(url, body, this.requestOptions())
 
     if (response.status !== 201) {
       const errorMessage = `Error while setting typing state : ${response.status} ${response.data}`
@@ -303,7 +308,7 @@ export class WhatsBaileyService {
     try {
       const url = `${this.serverUrl}/api/v1/whatsapp/sessions/${company.session_id}/remove`
       this.logger.log('Removing session, URL:', url)
-      const response = await axios.get(url)
+      const response = await axios.post(url, {}, this.requestOptions())
 
       if (response.status !== 200) {
         const errorMessage = `Error removing session: ${response.status} ${JSON.stringify(response.data)}`
@@ -334,7 +339,7 @@ export class WhatsBaileyService {
       session: company.session_id,
     }
 
-    const response = await axios.post(url, body)
+    const response = await axios.post(url, body, this.requestOptions())
 
     if (response.status !== 201) {
       const errorMessage = `Error while clearing typing state : ${response.status} ${response.data}`

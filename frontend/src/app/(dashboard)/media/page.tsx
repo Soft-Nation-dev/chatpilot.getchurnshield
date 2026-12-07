@@ -175,7 +175,7 @@ export default function MediaLibraryPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h3 className="font-semibold text-slate-900">Your uploaded images</h3>
-            <p className="mt-1 text-sm text-slate-500">Each link is public so Meta can fetch approved media while publishing.</p>
+            <p className="mt-1 text-sm text-slate-500">Assets stay private until a content post is published. Preview links are temporary.</p>
           </div>
           <Link href="/content" className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-800">
             Open content composer <ExternalLink className="h-3.5 w-3.5" />
@@ -188,29 +188,32 @@ export default function MediaLibraryPage() {
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {items.map(item => (
               <article key={item.key} className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
-                <a href={item.url} target="_blank" rel="noreferrer" className="block aspect-[4/3] overflow-hidden bg-slate-100">
+                <a href={item.preview_url} target="_blank" rel="noreferrer" className="block aspect-[4/3] overflow-hidden bg-slate-100">
                   {item.contentType === 'application/pdf' ? (
                     <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-red-50 text-red-700">
                       <FileText className="h-12 w-12" />
                       <span className="text-sm font-semibold">Property PDF</span>
                     </div>
                   ) : item.contentType.startsWith('video/') ? (
-                    <video src={item.url} muted controls preload="metadata" className="h-full w-full object-cover" />
+                    <video src={item.preview_url} muted controls preload="metadata" className="h-full w-full object-cover" />
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.url} alt={item.name} className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.02]" />
+                    <img src={item.preview_url} alt={item.name} className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.02]" />
                   )}
                 </a>
                 <div className="space-y-4 p-4">
                   <div>
                     <h4 className="truncate text-sm font-semibold text-slate-900" title={item.name}>{item.name}</h4>
                     <p className="mt-1 text-xs text-slate-400">{formatBytes(item.size)} · {new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.uploadedAt))}</p>
+                    <p className={`mt-1 text-[10px] font-medium ${item.is_public ? 'text-emerald-700' : 'text-slate-500'}`}>
+                      {item.is_public ? 'Published marketing asset' : 'Private until a content post is published'}
+                    </p>
                   </div>
-                  <input readOnly value={item.url} onFocus={event => event.currentTarget.select()} aria-label={`Public URL for ${item.name}`} className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-600 outline-none focus:border-emerald-400" />
+                  <input readOnly value={item.url} onFocus={event => event.currentTarget.select()} aria-label={`Asset URL, private until published, for ${item.name}`} className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-600 outline-none focus:border-emerald-400" />
                   <div className="grid grid-cols-2 gap-2">
                     <Button variant="outline" size="sm" onClick={() => copyLink(item)}>
                       {copiedKey === item.key ? <Check className="mr-2 h-4 w-4 text-emerald-600" /> : <Clipboard className="mr-2 h-4 w-4" />}
-                      {copiedKey === item.key ? 'Copied' : 'Copy link'}
+                      {copiedKey === item.key ? 'Copied' : 'Copy asset URL'}
                     </Button>
                     {item.contentType === 'application/pdf' ? (
                       <Link href="/properties" className={buttonVariants({ size: 'sm' })}><Send className="mr-2 h-4 w-4" />View extracted</Link>
@@ -221,7 +224,7 @@ export default function MediaLibraryPage() {
                     )}
                   </div>
                   <div className="flex justify-between border-t border-slate-100 pt-3">
-                    <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-700">Open image <ExternalLink className="h-3 w-3" /></a>
+                    <a href={item.preview_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-700">Preview <ExternalLink className="h-3 w-3" /></a>
                     <button type="button" onClick={() => remove(item)} disabled={deletingKey === item.key} className="inline-flex items-center gap-1 text-xs font-medium text-red-500 hover:text-red-700 disabled:opacity-50">
                       {deletingKey === item.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />} Delete
                     </button>

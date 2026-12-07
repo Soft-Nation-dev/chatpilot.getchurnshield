@@ -12,6 +12,7 @@ import { BullMQAdapter } from '@bull-board/api/bullMQAdapter'
 import { CompanyModule } from 'src/company/company.module'
 import { FollowUpService } from './services/follow-up.service'
 import { FollowUpProcessor } from './processors/follow-up.processor'
+import { AdminSecretGuard } from 'src/admin/admin-secret.guard'
 
 @Global()
 @Module({
@@ -39,7 +40,7 @@ import { FollowUpProcessor } from './processors/follow-up.processor'
     ),
   ],
   controllers: [BackgroundTasksController],
-  providers: [ReplyService, ReplyProcessor, FollowUpService, FollowUpProcessor],
+  providers: [ReplyService, ReplyProcessor, FollowUpService, FollowUpProcessor, AdminSecretGuard],
   exports: [ReplyService],
 })
 export class BackgroundTasksModule {}

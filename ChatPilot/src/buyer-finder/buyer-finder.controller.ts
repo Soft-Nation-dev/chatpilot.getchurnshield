@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -19,6 +20,7 @@ import {
   UpdateBuyerFinderSettingsDto,
 } from './dto/buyer-finder.dto'
 import { BuyerFinderService } from './services/buyer-finder.service'
+import { ContactRedactionService } from 'src/contact/contact-redaction.service'
 
 @ApiTags('Buyer Finder')
 @ApiBearerAuth()
@@ -28,6 +30,7 @@ export class BuyerFinderController {
   constructor(
     private readonly buyerFinder: BuyerFinderService,
     private readonly companyAccess: CompanyAccessService,
+    private readonly contactRedaction: ContactRedactionService,
   ) {}
 
   private async authorize(req: any, companyId: number) {
@@ -57,6 +60,7 @@ export class BuyerFinderController {
     @Body() body: UpdateBuyerFinderSettingsDto,
   ) {
     await this.authorize(req, companyId)
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     return this.buyerFinder.updateSettings(companyId, body)
   }
 
@@ -70,11 +74,26 @@ export class BuyerFinderController {
     @Query() query: BuyerFinderFeedQueryDto,
   ) {
     await this.authorize(req, companyId)
-    return this.buyerFinder.feed(companyId, {
+    const feed = await this.buyerFinder.feed(companyId, {
       channel: query.channel,
       status: query.status,
       limit: Math.max(1, Math.min(100, Number(query.limit) || 50)),
     })
+    return feed.map(item => ({
+      ...item,
+      comment: this.contactRedaction.redactTextForUser(item.comment, req.user, [item.prospect.phone]),
+      intent_reason: this.contactRedaction.redactTextForUser(item.intent_reason, req.user, [item.prospect.phone]),
+      whatsapp_script: this.contactRedaction.redactTextForUser(item.whatsapp_script, req.user, [item.prospect.phone]),
+      dm_script: this.contactRedaction.redactTextForUser(item.dm_script, req.user, [item.prospect.phone]),
+      prospect: {
+        ...item.prospect,
+        name: this.contactRedaction.redactTextForUser(item.prospect.name, req.user, [item.prospect.phone]),
+        phone: this.contactRedaction.redactPhoneForUser(
+          item.prospect.phone,
+          req.user,
+        ),
+      },
+    }))
   }
 
   @Get('usage')
@@ -104,6 +123,7 @@ export class BuyerFinderController {
     @Param('id', ParseIntPipe) companyId: number,
   ) {
     await this.authorize(req, companyId)
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     return this.buyerFinder.requestScan(companyId)
   }
 

@@ -1,16 +1,22 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common'
+import { ConfigsService } from 'src/config/config.service'
+import { trustedMediaUrl, trySignCompanyMedia } from 'src/common/trusted-media'
 import { PrismaService } from 'src/prisma/prisma.service'
 import { UpsertPropertyDto } from '../dto/property.dto'
 
 @Injectable()
 export class PropertyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly configsService?: ConfigsService,
+  ) {}
 
-  list(companyId: number, status?: string) {
-    return this.prisma.properties.findMany({
+  async list(companyId: number, status?: string) {
+    const properties = await this.prisma.properties.findMany({
       where: { company_id: companyId, ...(status ? { status } : {}) },
       orderBy: { id: 'desc' },
     })
+    return properties.map(property => this.withPreviewUrls(property))
   }
 
   async detail(companyId: number, propertyId: number) {
@@ -18,27 +24,67 @@ export class PropertyService {
       where: { id: propertyId, company_id: companyId },
     })
     if (!property) throw new NotFoundException('Property not found')
-    return property
+    return this.withPreviewUrls(property)
   }
 
-  create(companyId: number, dto: UpsertPropertyDto) {
-    return this.prisma.properties.create({
+  async create(companyId: number, dto: UpsertPropertyDto) {
+    await this.assertOwnedMedia(companyId, dto)
+    const property = await this.prisma.properties.create({
       data: { company_id: companyId, ...this.toData(dto) },
     })
+    return this.withPreviewUrls(property)
   }
 
   async update(companyId: number, propertyId: number, dto: UpsertPropertyDto) {
     await this.detail(companyId, propertyId)
-    return this.prisma.properties.update({
+    await this.assertOwnedMedia(companyId, dto)
+    const property = await this.prisma.properties.update({
       where: { id: propertyId },
       data: this.toData(dto),
     })
+    return this.withPreviewUrls(property)
   }
 
   async remove(companyId: number, propertyId: number) {
     await this.detail(companyId, propertyId)
     await this.prisma.properties.delete({ where: { id: propertyId } })
     return { deleted: true }
+  }
+
+  private withPreviewUrls<T extends { company_id: number; image_urls?: string | null }>(property: T) {
+    const urls = this.mediaUrls(property.image_urls)
+    const secret = this.configsService?.chatPilotApiKey
+    const previews = urls.flatMap(url => {
+      const preview = trySignCompanyMedia(url, property.company_id, secret)
+      return preview ? [preview] : []
+    })
+    return { ...property, preview_image_urls: previews }
+  }
+
+  private mediaUrls(value?: string | null): string[] {
+    if (!value) return []
+    try {
+      const parsed = JSON.parse(value)
+      if (Array.isArray(parsed)) return parsed.filter((url): url is string => typeof url === 'string')
+    } catch {}
+    return value.split(/[\n,]/).map(url => url.trim()).filter(Boolean)
+  }
+
+  private async assertOwnedMedia(companyId: number, dto: UpsertPropertyDto) {
+    const images = [...new Set(this.mediaUrls(dto.image_urls))]
+    const videos = dto.video_url ? [dto.video_url] : []
+    const urls = [...images, ...videos]
+    if (!urls.length) return
+    if (urls.length > 50) throw new UnprocessableEntityException('Too many property media items')
+    for (const url of urls) trustedMediaUrl(url, companyId)
+    const assets = await this.prisma.company_assets.findMany({
+      where: { company_id: companyId, file_url: { in: urls } },
+      select: { file_url: true, file_type: true },
+    })
+    if (images.some(url => !assets.some(asset => asset.file_url === url && asset.file_type === 'image')) ||
+        videos.some(url => !assets.some(asset => asset.file_url === url && asset.file_type === 'video'))) {
+      throw new UnprocessableEntityException('Select media from your company media library')
+    }
   }
 
   private toData(dto: UpsertPropertyDto) {

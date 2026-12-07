@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { InternalServiceGuard } from './internal-service.guard';
 import { WhatsappService } from './whatsapp.service';
 import { WhatsappController } from './whatsapp.controller';
 import { StorageService } from './storage-service';
@@ -9,7 +10,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 @Module({
   imports: [ConfigModule, PrismaModule],
   controllers: [WhatsappController],
-  providers: [WhatsappService, StorageService, SessionManager],
+  providers: [WhatsappService, StorageService, SessionManager, InternalServiceGuard],
   exports: [WhatsappService, StorageService, SessionManager],
 })
 export class WhatsappModule {}

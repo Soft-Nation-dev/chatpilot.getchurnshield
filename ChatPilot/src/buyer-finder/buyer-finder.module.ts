@@ -4,6 +4,7 @@ import { BullBoardModule } from '@bull-board/nestjs'
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter'
 import { PrismaModule } from '../prisma/prisma.module'
 import { CompanyModule } from '../company/company.module'
+import { ContactModule } from '../contact/contact.module'
 import { SocialModule } from '../social/social.module'
 import { BuyerFinderController } from './buyer-finder.controller'
 import { BUYER_FINDER_QUEUE } from './buyer-finder.constants'
@@ -19,6 +20,7 @@ import { BuyerFinderService } from './services/buyer-finder.service'
   imports: [
     PrismaModule,
     CompanyModule,
+    ContactModule,
     SocialModule,
     BullModule.registerQueue({ name: BUYER_FINDER_QUEUE }),
     BullBoardModule.forFeature({

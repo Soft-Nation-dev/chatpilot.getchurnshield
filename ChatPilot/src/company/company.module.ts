@@ -7,6 +7,8 @@ import { PrismaModule } from 'src/prisma/prisma.module'
 import { UtilsModule } from 'src/utils/utils.module'
 import { BullModule } from '@nestjs/bullmq'
 import { BackgroundQueue } from 'src/utils/constants/background.constants'
+import { AdminSecretGuard } from 'src/admin/admin-secret.guard'
+import { InternalServiceAuthGuard } from 'src/auth/guards/internal-service-auth.guard'
 
 @Module({
   imports: [
@@ -16,7 +18,7 @@ import { BackgroundQueue } from 'src/utils/constants/background.constants'
     BullModule.registerQueue({ name: BackgroundQueue.CONTENT }),
   ],
   controllers: [CompanyController],
-  providers: [CompanyService, CompanyAccessService],
+  providers: [CompanyService, CompanyAccessService, AdminSecretGuard, InternalServiceAuthGuard],
   exports: [CompanyService, CompanyAccessService],
 })
 export class CompanyModule {}

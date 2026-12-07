@@ -18,6 +18,9 @@ import { uploadMedia } from '@/lib/media-client'
 type CompanyAsset = {
   id: number
   file_url: string
+  preview_url?: string
+  is_public?: boolean
+  published_at?: string | null
   file_type: string
   file_name: string
   description: string | null
@@ -599,11 +602,14 @@ export default function SettingsPage() {
                       <p className="text-xs text-muted-foreground truncate">
                         {asset.file_name} &middot; {asset.file_type.toUpperCase()}
                       </p>
+                      <p className={`mt-1 text-[10px] font-medium ${asset.is_public ? 'text-emerald-700' : 'text-slate-500'}`}>
+                        {asset.is_public ? 'Published marketing asset' : 'Private until explicitly published'}
+                      </p>
                     </div>
                     {asset.file_type === 'image' && (
-                      <a href={asset.file_url} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                      <a href={asset.preview_url || asset.file_url} target="_blank" rel="noopener noreferrer" className="shrink-0">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={asset.file_url} alt={asset.description || asset.file_name} className="h-10 w-10 rounded-lg object-cover border border-slate-200" />
+                        <img src={asset.preview_url || asset.file_url} alt={asset.description || asset.file_name} className="h-10 w-10 rounded-lg object-cover border border-slate-200" />
                       </a>
                     )}
                     <button

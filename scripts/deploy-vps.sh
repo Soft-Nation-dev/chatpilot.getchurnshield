@@ -35,12 +35,14 @@ docker run --rm \
   -v "${PWD}/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2 caddy validate --config /etc/caddy/Caddyfile
 docker compose -p deployment --env-file .env build chatpilot whatsapp-bot
+# Refuse to change running services or the database if required credentials are missing.
+docker compose -p deployment --env-file .env run --rm --no-deps --entrypoint node chatpilot -e 'const missing=["chatPilot_API_KEY","ADMIN_SECRET"].filter(k=>!process.env[k]);if(missing.length){console.error("Missing required configuration: "+missing.join(", "));process.exit(1)}'
 docker compose -p deployment --env-file .env run --rm --no-deps chatpilot npx prisma migrate deploy
 
 docker compose -p deployment --env-file .env up -d --no-deps whatsapp-bot
 bot_healthy=0
 for _ in $(seq 1 30); do
-  if docker exec whatsapp-bot wget -q -O /dev/null http://127.0.0.1:3001/api/v1/whatsapp/sessions; then
+  if docker exec whatsapp-bot wget -q -O /dev/null http://127.0.0.1:3001/api/v1/; then
     bot_healthy=1
     break
   fi
@@ -65,10 +67,8 @@ if [[ "${api_healthy}" -ne 1 ]]; then
   exit 11
 fi
 
-# The sessions endpoint queries Prisma and can be temporarily saturated while
-# persisted WhatsApp sessions reconnect. At this point its HTTP health was
-# already proven above; verify the API container can resolve and reach it.
-docker exec chatpilot sh -c 'nc -z -w 5 whatsapp-bot 3001'
+# Verify authenticated API-to-gateway communication without exposing session data.
+docker exec chatpilot node -e 'fetch("http://whatsapp-bot:3001/api/v1/whatsapp/health",{headers:{"chatpilot-api-key":process.env.chatPilot_API_KEY||""}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'
 docker compose -p deployment --env-file .env up -d --no-deps caddy
 
 ln -sfn "${release_dir}" /opt/churnshield/current.next

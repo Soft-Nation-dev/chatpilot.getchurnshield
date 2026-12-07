@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard'
 import { CompanyService } from '../company/company.service'
 import { CompanyAccessService } from '../company/company-access.service'
+import { ContactRedactionService } from '../contact/contact-redaction.service'
 import { LeadsService } from './services/leads.service'
 import {
   BotToggleDto,
@@ -31,6 +32,7 @@ export class LeadsController {
     private readonly leadsService: LeadsService,
     private readonly companyService: CompanyService,
     private readonly companyAccess: CompanyAccessService,
+    private readonly contactRedaction: ContactRedactionService,
   ) {}
 
   private async verifyOwnership(userId: number, companyId: number) {
@@ -46,7 +48,7 @@ export class LeadsController {
     @Query('bot') bot?: string,
   ) {
     await this.verifyOwnership(req.user.userId, id)
-    return this.leadsService.list(id, { status, bot })
+    return this.contactRedaction.redactManyForUser(await this.leadsService.list(id, { status, bot }), req.user)
   }
 
   @ApiOperation({ summary: 'Monthly lead quota usage' })
@@ -75,7 +77,8 @@ export class LeadsController {
     @Param('leadId', ParseIntPipe) leadId: number,
   ) {
     await this.verifyOwnership(req.user.userId, id)
-    return this.leadsService.detail(id, leadId)
+    const result = await this.leadsService.detail(id, leadId)
+    return { lead: this.contactRedaction.redactForUser(result.lead, req.user), messages: this.contactRedaction.redactMessagesForUser(result.messages, req.user, [result.lead?.phone]) }
   }
 
   @ApiOperation({ summary: 'Send a manual message to a lead' })
@@ -140,10 +143,10 @@ export class LeadsController {
     @Body() body: BotToggleDto,
   ) {
     await this.verifyOwnership(req.user.userId, id)
-    return this.leadsService.toggleBot(
+    return this.contactRedaction.redactForUser(await this.leadsService.toggleBot(
       id,
       leadId,
       Boolean(body?.is_bot_activated),
-    )
+    ), req.user)
   }
 }

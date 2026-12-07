@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
+import { ConfigsService } from 'src/config/config.service'
+import { readTrustedMedia, signCompanyMedia } from 'src/common/trusted-media'
 import { addDays } from 'date-fns'
 import { AiRoutingService } from 'src/ai-routing/ai-routing.service'
 import { AiWorkload } from 'src/ai-routing/ai-routing.types'
@@ -43,6 +45,7 @@ export class MediaIntelligenceService {
     private readonly prisma: PrismaService,
     private readonly aiRouting: AiRoutingService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly configsService?: ConfigsService,
   ) {}
 
   async selectForPost(
@@ -286,7 +289,7 @@ export class MediaIntelligenceService {
                 },
                 {
                   type: 'file',
-                  data: new URL(asset.file_url),
+                  data: new URL(signCompanyMedia(asset.file_url, companyId, this.configsService?.chatPilotApiKey)),
                   mediaType:
                     asset.mime_type ||
                     (asset.file_type === 'pdf'
@@ -342,7 +345,7 @@ export class MediaIntelligenceService {
       return document.extracted_property_count
     }
 
-    const documentText = await this.extractPdfText(document.file_url)
+    const documentText = await this.extractPdfText(document.file_url, document.company_id)
     const documentImages = await this.prisma.company_assets.findMany({
       where: {
         company_id: document.company_id,
@@ -393,7 +396,7 @@ export class MediaIntelligenceService {
                       },
                       {
                         type: 'file' as const,
-                        data: new URL(batch[0].file_url),
+                        data: new URL(signCompanyMedia(batch[0].file_url, document.company_id, this.configsService?.chatPilotApiKey)),
                         mediaType: batch[0].mime_type || 'image/jpeg',
                       },
                     ],
@@ -821,16 +824,9 @@ export class MediaIntelligenceService {
     return null
   }
 
-  private async extractPdfText(url: string): Promise<string | null> {
+  private async extractPdfText(url: string, companyId: number): Promise<string | null> {
     try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(20_000),
-      })
-      if (!response.ok) return null
-      const length = Number(response.headers.get('content-length') || 0)
-      if (length > 60 * 1024 * 1024) return null
-      const buffer = Buffer.from(await response.arrayBuffer())
-      if (!buffer.length || buffer.length > 60 * 1024 * 1024) return null
+      const buffer = await readTrustedMedia(url, this.configsService?.chatPilotApiKey, 60 * 1024 * 1024, 20_000, companyId)
       const pdfParse = require('pdf-parse') as (
         input: Buffer,
       ) => Promise<{ text?: string }>

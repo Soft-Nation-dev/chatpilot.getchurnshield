@@ -10,6 +10,7 @@ import { BullMQAdapter } from '@bull-board/api/bullMQAdapter'
 import { BackgroundQueue } from 'src/utils/constants/background.constants'
 import { WebhookIngressService } from './webhook-ingress.service'
 import { WebhookInboundProcessor } from './webhook-inbound.processor'
+import { InternalServiceAuthGuard } from 'src/auth/guards/internal-service-auth.guard'
 
 @Module({
   imports: [
@@ -23,6 +24,6 @@ import { WebhookInboundProcessor } from './webhook-inbound.processor'
     }),
   ],
   controllers: [WebhookController],
-  providers: [WebhookService, WebhookIngressService, WebhookInboundProcessor],
+  providers: [WebhookService, WebhookIngressService, WebhookInboundProcessor, InternalServiceAuthGuard],
 })
 export class WebhookModule {}

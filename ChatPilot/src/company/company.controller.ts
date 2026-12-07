@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Body,
+  ForbiddenException,
   Param,
   ParseIntPipe,
   Get,
@@ -9,8 +10,6 @@ import {
   Delete,
   Res,
   UnprocessableEntityException,
-  ForbiddenException,
-  Headers,
   Query,
   UseGuards,
   Request,
@@ -34,8 +33,9 @@ import { ContactRedactionService } from 'src/contact/contact-redaction.service'
 import { AUTHOR_TYPE, Contact } from 'src/utils/constants/types'
 import { SendMessageDto } from './dto/send-message.dto'
 import { WhatsAppFormatter } from 'src/utils/services/whatsapp-formatter.helper'
-import { ConfigsService } from 'src/config/config.service'
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard'
+import { AdminSecretGuard } from 'src/admin/admin-secret.guard'
+import { InternalServiceAuthGuard } from 'src/auth/guards/internal-service-auth.guard'
 import {
   CHAT_STATES,
   ChatLifecycleService,
@@ -51,7 +51,6 @@ export class CompanyController {
     private readonly companyService: CompanyService,
     private readonly contactService: ContactService,
     private readonly WaFormattingService: WhatsAppFormatter,
-    private readonly ConfigService: ConfigsService,
     private readonly companyAccess: CompanyAccessService,
     private readonly contactRedaction: ContactRedactionService,
     private readonly chatLifecycle: ChatLifecycleService,
@@ -67,14 +66,50 @@ export class CompanyController {
     type: CreateCompanyDto,
     description: 'The webhook data in JSON format',
   })
+  @UseGuards(AdminSecretGuard)
   @Post()
   createCompany(@Body() createWebhookDto: CreateCompanyDto) {
     return this.companyService.createCompany(createWebhookDto)
   }
+  @Get('media-access')
+  async mediaAccess(
+    @Query('key') key: string,
+    @Query('exp') expiresAt?: string,
+    @Query('sig') signature?: string,
+  ) {
+    return this.companyService.canAccessMedia(key, expiresAt, signature)
+  }
+
+  @Post(':id/assets/preview-urls')
+  @UseGuards(JwtAuthGuard)
+  async createAssetPreviewUrls(
+    @Request() req: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { urls?: string[] },
+  ) {
+    await this.verifyOwnership(req.user.userId, id)
+    return this.companyService.createPreviewUrls(
+      id,
+      Array.isArray(body?.urls) ? body.urls : [],
+    )
+  }
+
+  @ApiHeader({
+    name: 'chatPilot-api-key',
+    description: 'Shared internal service credential',
+    required: true,
+  })
+  @UseGuards(InternalServiceAuthGuard)
+  @Get('internal-media-access')
+  async internalMediaAccess(@Query('key') key: string) {
+    return { allowed: await this.companyService.canAccessPrivateMedia(key) }
+  }
+
   @ApiOperation({
     summary: 'Sync/Get Connection Status of all WhatsApp connected companies',
   })
-  @Get('sync-connection_status')
+  @UseGuards(AdminSecretGuard)
+  @Post('sync-connection_status')
   async syncWapiSessionStatus() {
     return await this.companyService.syncAllSessionStatus()
   }
@@ -84,18 +119,17 @@ export class CompanyController {
     description: 'API Key for authentication',
     required: true,
   })
+  @UseGuards(InternalServiceAuthGuard)
   @Post(':companyId/contacts/:contactId/send-message')
   async sendMessage(
-    @Headers('chatPilot-api-key') apiKey: string,
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('contactId', ParseIntPipe) contactId: number,
     @Query() data: SendMessageDto,
   ) {
-    if (this.ConfigService.chatPilotApiKey !== apiKey) {
-      throw new UnprocessableEntityException('invalid api key')
-    }
     const contact = await this.contactService.getContactById(contactId)
-    if (!contact) throw new UnprocessableEntityException('contact not found')
+    if (!contact || contact.company_id !== companyId) {
+      throw new UnprocessableEntityException('contact not found')
+    }
     const company = await this.companyService.findById(companyId)
     if (!company) throw new UnprocessableEntityException('company not found')
     const contentParts = this.WaFormattingService.splitMessage(data.message)
@@ -133,16 +167,13 @@ export class CompanyController {
     return messages
   }
 
+  @UseGuards(InternalServiceAuthGuard)
   @Post(':companyId/phone/:number/sendMessageByPhone')
   async sendMessageToPhone(
-    @Headers('chatPilot-api-key') apiKey: string,
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('number', ParseIntPipe) number: number,
     @Query() data: SendMessageDto,
   ) {
-    if (this.ConfigService.chatPilotApiKey !== apiKey) {
-      throw new UnprocessableEntityException('invalid api key')
-    }
     const company = await this.companyService.findById(companyId)
     if (!company) throw new UnprocessableEntityException('company not found')
     const contact = await this.contactService.getOrCreateContact(
@@ -195,6 +226,9 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { usePairingCode?: boolean; phoneNumber?: string },
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.createSession(
       id,
@@ -211,6 +245,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.getPairingCode(id)
   }
@@ -235,6 +272,9 @@ export class CompanyController {
     @Res() res: Response,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.getSessionQrCode(res, id)
   }
@@ -247,6 +287,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return await this.companyService.removeSession(id)
   }
@@ -259,6 +302,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return this.companyService.sendDeleteOtp(id)
   }
@@ -274,6 +320,9 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { otp: string },
   ) {
+    if (!['owner'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return this.companyService.deleteCompany(id, body.otp)
   }
@@ -287,8 +336,12 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: Record<string, any>,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
-    return this.companyService.updateBusinessDetails(id, body)
+    await this.companyService.updateBusinessDetails(id, body)
+    return this.getCompanySettings(req, id)
   }
 
   @ApiOperation({ summary: 'Generate AI system prompt from business details' })
@@ -299,6 +352,9 @@ export class CompanyController {
     @Request() req: any,
     @Param('id', ParseIntPipe) id: number,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     return this.companyService.generatePrompt(id)
   }
@@ -324,8 +380,12 @@ export class CompanyController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { is_bot_activated: boolean },
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
-    return this.companyService.setBotActivation(id, body.is_bot_activated)
+    await this.companyService.setBotActivation(id, body.is_bot_activated)
+    return this.getCompanySettings(req, id)
   }
 
   @ApiOperation({
@@ -341,7 +401,48 @@ export class CompanyController {
     await this.verifyOwnership(req.user.userId, id)
     const company = await this.companyService.findById(id)
     if (!company) throw new UnprocessableEntityException('company not found')
-    return company
+    const {
+      id: companyId,
+      name,
+      phone,
+      email,
+      monthly_lead_quota,
+      daily_lead_limit,
+      is_bot_activated,
+      whatsapp_connection_status,
+      social_reply_enabled,
+      timezone,
+      locale,
+      business_details,
+      account_status,
+      subscription_plan,
+      subscription_status,
+      subscription_started_at,
+      subscription_expires_at,
+      suspended_at,
+      suspension_reason,
+    } = company as any
+    return {
+      id: companyId,
+      name,
+      phone,
+      email,
+      monthly_lead_quota,
+      daily_lead_limit,
+      is_bot_activated,
+      whatsapp_connection_status,
+      social_reply_enabled,
+      timezone,
+      locale,
+      business_details,
+      account_status,
+      subscription_plan,
+      subscription_status,
+      subscription_started_at,
+      subscription_expires_at,
+      suspended_at,
+      suspension_reason,
+    }
   }
 
   @ApiOperation({
@@ -360,27 +461,18 @@ export class CompanyController {
       daily_lead_limit?: number
     },
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
     await this.verifyOwnership(req.user.userId, id)
     const data: any = {}
     if (body.email !== undefined) {
       data.email = body.email === '' ? null : body.email
     }
-    if (
-      body.monthly_lead_quota !== undefined &&
-      body.monthly_lead_quota !== null
-    ) {
-      data.monthly_lead_quota = Math.max(
-        0,
-        Math.floor(Number(body.monthly_lead_quota)) || 0,
-      )
-    }
-    if (body.daily_lead_limit !== undefined && body.daily_lead_limit !== null) {
-      data.daily_lead_limit = Math.max(
-        0,
-        Math.floor(Number(body.daily_lead_limit)) || 0,
-      )
-    }
-    return this.companyService.updateCompany(id, data)
+    // Quotas are platform-managed entitlements, never tenant-editable.
+    // Ignore legacy clients sending their current quota values.
+    await this.companyService.updateCompany(id, data)
+    return this.getCompanySettings(req, id)
   }
 
   @ApiOperation({ summary: 'Get paginated contacts list' })
@@ -401,9 +493,9 @@ export class CompanyController {
     await this.verifyOwnership(req.user.userId, id)
     const result = await this.companyService.getContacts(
       id,
-      +page,
-      +limit,
-      search,
+      Number.isSafeInteger(+page) ? Math.max(1, Math.min(100000, +page)) : 1,
+      Number.isSafeInteger(+limit) ? Math.max(1, Math.min(100, +limit)) : 20,
+      typeof search === 'string' ? search.slice(0, 200) : undefined,
       {
         needs_review,
         bot_activated,
@@ -433,15 +525,20 @@ export class CompanyController {
     if (!contact || contact.company_id !== id) {
       throw new UnprocessableEntityException('Contact not found')
     }
+    if (typeof body?.is_bot_activated !== 'boolean') {
+      throw new UnprocessableEntityException('is_bot_activated must be a boolean')
+    }
     if (body.is_bot_activated) {
-      return this.chatLifecycle.resumeAutomation(contactId, {
+      await this.chatLifecycle.resumeAutomation(contactId, {
         reason: 'Dashboard bot enabled',
         actor: 'dashboard_user',
       })
+    } else {
+      await this.contactService.updateContact(contactId, {
+        is_bot_activated: false,
+      })
     }
-    return this.contactService.updateContact(contactId, {
-      is_bot_activated: false,
-    })
+    return { success: true, is_bot_activated: body.is_bot_activated }
   }
 
   @ApiOperation({ summary: 'Get compact automation history for a contact' })
@@ -488,35 +585,42 @@ export class CompanyController {
     if (!contact || contact.company_id !== id) {
       throw new UnprocessableEntityException('Contact not found')
     }
+    if (!body || typeof body.action !== 'string' || (body.reason !== undefined && typeof body.reason !== 'string')) {
+      throw new UnprocessableEntityException('Invalid automation action')
+    }
     const reason = body.reason || `Dashboard action: ${body.action}`
 
     if (body.action === 'pause' || body.action === 'soft_review') {
-      return this.chatLifecycle.setReviewMode(contactId, 'SOFT_REVIEW', {
+      await this.chatLifecycle.setReviewMode(contactId, 'SOFT_REVIEW', {
         reason:
           body.reason ||
           'Dashboard soft review: AI paused but monitoring new business intent',
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'resume' || body.action === 'reopen') {
-      return this.chatLifecycle.resumeAutomation(contactId, {
+      await this.chatLifecycle.resumeAutomation(contactId, {
         reason,
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'handoff' || body.action === 'hard_takeover') {
-      return this.chatLifecycle.setReviewMode(contactId, 'HARD_TAKEOVER', {
+      await this.chatLifecycle.setReviewMode(contactId, 'HARD_TAKEOVER', {
         reason:
           body.reason ||
           'Dashboard hard takeover: all AI replies blocked until manually resumed',
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'close') {
-      return this.chatLifecycle.transition(contactId, 'CONCLUDED_CLOSED', {
+      await this.chatLifecycle.transition(contactId, 'CONCLUDED_CLOSED', {
         reason,
         actor: 'dashboard_user',
       })
+      return { success: true }
     }
     if (body.action === 'retry') {
       const gate = await this.chatLifecycle.gate(contactId, 'INBOUND_REPLY')
@@ -665,7 +769,15 @@ export class CompanyController {
     @Param('contactId', ParseIntPipe) contactId: number,
   ) {
     await this.verifyOwnership(req.user.userId, id)
-    return this.companyService.getContactMessages(id, contactId)
+    const result = await this.companyService.getContactMessages(id, contactId)
+    return {
+      ...result,
+      contact: this.contactRedaction.redactForUser(
+        result.contact as any,
+        req.user,
+      ),
+      messages: this.contactRedaction.redactMessagesForUser(result.messages, req.user, [result.contact?.phone, result.contact?.lid]),
+    }
   }
 
   @ApiOperation({ summary: 'Send message to contact (JWT auth)' })
@@ -680,7 +792,9 @@ export class CompanyController {
   ) {
     await this.verifyOwnership(req.user.userId, id)
     const contact = await this.contactService.getContactById(contactId)
-    if (!contact) throw new UnprocessableEntityException('contact not found')
+    if (!contact || contact.company_id !== id) {
+      throw new UnprocessableEntityException('contact not found')
+    }
     const company = await this.companyService.findById(id)
     if (!company) throw new UnprocessableEntityException('company not found')
 

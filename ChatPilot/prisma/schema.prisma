@@ -269,6 +269,8 @@ model company_assets {
   mime_type                String?   @db.VarChar(120)
   source                   String    @default("company-upload") @db.VarChar(30)
   source_ref               String?   @db.VarChar(120)
+  is_public                Boolean   @default(false)
+  published_at             DateTime? @db.Timestamptz(6)
   content_hash             String?   @db.VarChar(64)
   ai_summary               String?
   ai_tags                  String?
@@ -282,6 +284,7 @@ model company_assets {
 
   @@unique([company_id, file_url])
   @@index([company_id])
+  @@index([company_id, is_public])
   @@index([company_id, file_type, indexed_at])
   @@index([company_id, last_used_at])
 }

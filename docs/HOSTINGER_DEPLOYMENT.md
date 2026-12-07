@@ -116,6 +116,8 @@ Business descriptions belong in PostgreSQL in `companies.business_details`. They
 
 ## Required production variables
 
+In the shared production `.env`, configure `ADMIN_SECRET`, `BULL_BOARD_USER` and `BULL_BOARD_PASSWORD` with unique values. The queue dashboard returns unavailable when either Bull Board credential is missing. Configure the same `chatPilot_API_KEY` in both ChatPilot and WB; the API rejects unauthenticated gateway callbacks.
+
 In the `ChatPilot` environment:
 
 ```dotenv
@@ -123,6 +125,7 @@ NODE_ENV=production
 FRONTEND_URL=https://chatpilot.trygetchurnshield.com
 PUBLIC_BASE_URL=https://api.trygetchurnshield.com
 WB_BASE_URL=http://whatsapp-bot:3001
+chatPilot_API_KEY=
 GEMINI_API_KEY=...
 GROQ_API_KEY=...
 CLOUDFLARE_ACCOUNT_ID=...
@@ -146,6 +149,7 @@ NODE_ENV=production
 PORT=3001
 DATABASE_URL=postgresql://...
 WEBHOOK_URL=http://chatpilot:3000/api/v1/webhook/whats-bailey
+chatPilot_API_KEY=                    # same shared service credential configured for ChatPilot
 ENABLE_MESSAGE_RECEIPT=true
 ```
 

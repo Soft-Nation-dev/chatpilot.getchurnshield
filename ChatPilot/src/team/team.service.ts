@@ -73,6 +73,7 @@ export class TeamService {
         full_name: dto.full_name ?? null,
         role: dto.role,
         status: 'invited',
+        can_view_contact_phone: false,
         invited_by: actorId,
         invite_token: token,
         invite_expires_at: expiresAt,
@@ -105,9 +106,11 @@ export class TeamService {
       where: { id: userId },
       data: {
         role: dto.role,
-        ...(dto.can_view_contact_phone === undefined
-          ? {}
-          : { can_view_contact_phone: dto.can_view_contact_phone }),
+        ...(dto.can_view_contact_phone !== undefined
+          ? { can_view_contact_phone: dto.can_view_contact_phone }
+          : dto.role === 'agent' && target.role !== 'agent'
+            ? { can_view_contact_phone: false }
+            : {}),
       },
       select: TEAM_SELECT,
     })
@@ -187,7 +190,7 @@ export class TeamService {
   private async requireMember(companyId: number, userId: number) {
     const target = await this.prisma.users.findFirst({
       where: { id: userId, company_id: companyId },
-      select: { id: true, role: true, status: true },
+      select: { id: true, role: true, status: true, can_view_contact_phone: true },
     })
 
     if (!target) {

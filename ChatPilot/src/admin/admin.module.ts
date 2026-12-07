@@ -7,6 +7,7 @@ import { ContentModule } from '../content/content.module'
 import { BackgroundQueue } from '../utils/constants/background.constants'
 import { AdminController } from './admin.controller'
 import { AdminService } from './admin.service'
+import { AdminSecretGuard } from './admin-secret.guard'
 
 @Module({
   imports: [
@@ -17,6 +18,6 @@ import { AdminService } from './admin.service'
     BullModule.registerQueue({ name: BackgroundQueue.CONTENT }),
   ],
   controllers: [AdminController],
-  providers: [AdminService],
+  providers: [AdminService, AdminSecretGuard],
 })
 export class AdminModule {}

@@ -225,7 +225,7 @@ export function BuyerFinderDiscoveryPanel() {
   const commentsQueued = runMetric('queued')
   const backfilledAccounts = runMetric('backfilledAccounts')
   const revisitedPosts = runMetric('revisitedPosts')
-  const immediateQueueCount = (status?.queue.active || 0) + (status?.queue.waiting || 0)
+  const immediateQueueCount = (status?.queue?.active || 0) + (status?.queue?.waiting || 0)
   const formatTime = (value: string | null | undefined) =>
     value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Not run yet'
 
@@ -297,7 +297,7 @@ export function BuyerFinderDiscoveryPanel() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>
                 Latest run:{' '}
-                {lastRun ? `${lastRun.status} · attempt ${lastRun.attempt}/${lastRun.max_attempts}` : 'not started'}
+                {lastRun ? `${lastRun.status} · attempt ${lastRun.attempt}/${lastRun.max_attempts}` : 'tenant run details unavailable'}
               </span>
               {immediateQueueCount ? <span>{immediateQueueCount} queued or running</span> : null}
             </div>

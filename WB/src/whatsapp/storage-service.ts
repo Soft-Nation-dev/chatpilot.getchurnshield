@@ -6,6 +6,7 @@ import axios from 'axios';
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private readonly uploadUrl: string;
+  private readonly webhookAuthHeaders: Record<string, string>;
 
   constructor(private configService: ConfigService) {
     const webhookUrl = this.configService.get<string>('WEBHOOK_URL');
@@ -15,6 +16,11 @@ export class StorageService {
     // WEBHOOK_URL is like http://localhost:3000/api/v1/webhook/whats-bailey
     // We need http://localhost:3000/api/v1/webhook/upload-media
     this.uploadUrl = webhookUrl.replace(/\/whats-bailey$/, '/upload-media');
+    const apiKey = this.configService.get<string>('chatPilot_API_KEY');
+    if (!apiKey) {
+      throw new Error('Missing chatPilot_API_KEY configuration for ChatPilot webhook authentication');
+    }
+    this.webhookAuthHeaders = { 'chatPilot-api-key': apiKey };
   }
 
   private static readonly MIME_EXTENSIONS: Record<string, string> = {
@@ -41,6 +47,10 @@ export class StorageService {
     'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
   };
 
+  getWebhookAuthHeaders(): Record<string, string> {
+    return this.webhookAuthHeaders;
+  }
+
   getMediaExtension(mimeType: string): string {
     return StorageService.MIME_EXTENSIONS[mimeType] || '';
   }
@@ -62,7 +72,7 @@ export class StorageService {
           },
           {
             timeout: 60000,
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...this.webhookAuthHeaders },
             maxContentLength: Infinity,
             maxBodyLength: Infinity,
           },

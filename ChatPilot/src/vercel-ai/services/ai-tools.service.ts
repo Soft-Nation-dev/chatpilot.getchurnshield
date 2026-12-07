@@ -1,6 +1,6 @@
 import { tool } from 'ai'
 import { z } from 'zod'
-import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common'
+import { Injectable, Logger, Inject, Optional, forwardRef } from '@nestjs/common'
 import { ContactService } from '../../contact/contact.service'
 import { DatesHelper } from 'src/utils/services/dates.service'
 import {
@@ -9,6 +9,8 @@ import {
   Contact,
 } from 'src/utils/constants/types'
 import { PrismaService } from 'src/prisma/prisma.service'
+import { ConfigsService } from 'src/config/config.service'
+import { trySignCompanyMedia } from 'src/common/trusted-media'
 import { CalComService } from 'src/utils/services/calcom.service'
 import { ConversationStateService } from './conversation-state.service'
 import { ChatLifecycleService } from 'src/contact/chat-lifecycle.service'
@@ -25,6 +27,7 @@ export class AiToolsService {
     private readonly calComService: CalComService,
     private readonly conversationStateService: ConversationStateService,
     private readonly chatLifecycle: ChatLifecycleService,
+    @Optional() private readonly configsService?: ConfigsService,
   ) {}
 
   getContactTools(contact: Contact, excludeTools: AiSdkToolsNames[] = []) {
@@ -940,7 +943,8 @@ export class AiToolsService {
           })
           if (!property)
             return 'Property is unavailable or does not belong to this company.'
-          const images = this.parseMediaUrls(property.image_urls)
+          const images = this.parseMediaUrls(property.image_urls).filter(url =>
+            trySignCompanyMedia(url, company.id, this.configsService?.chatPilotApiKey))
           if (!images.length) return 'No verified property image is available.'
           const latest = await this.prisma.contacts.findUnique({
             where: { id: contact.id },
@@ -960,10 +964,12 @@ export class AiToolsService {
           const requested = Math.max(1, Math.min(3, limit || 1))
           const selected = (fresh.length ? fresh : images).slice(0, requested)
           for (const [index, url] of selected.entries()) {
+            const previewUrl = trySignCompanyMedia(url, company.id, this.configsService?.chatPilotApiKey)
+            if (!previewUrl) continue
             await this.contactService.sendMessage(
               contact,
               index === 0 && caption ? caption : property.title,
-              url,
+              previewUrl,
             )
           }
           await this.conversationStateService.recordPropertyMedia(

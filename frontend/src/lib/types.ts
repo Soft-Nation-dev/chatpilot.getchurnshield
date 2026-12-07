@@ -21,9 +21,7 @@ export interface Company {
   daily_lead_limit: number | null
   is_bot_activated: boolean | null
   whatsapp_connection_status: boolean | null
-  session_id: string | null
   business_details: BusinessDetails | null
-  assistant_id: number | null
   account_status: 'active' | 'suspended'
   subscription_plan: string
   subscription_status: 'pending' | 'trialing' | 'active' | 'past_due' | 'cancelled' | 'expired'
@@ -177,7 +175,7 @@ export interface BuyerFinderStatus {
     active: number
     delayed: number
     failed: number
-  }
+  } | null
   sources: BuyerFinderSettings['sources']
   recent_runs: Array<{
     id: number

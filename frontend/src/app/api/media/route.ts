@@ -5,6 +5,7 @@ import {
   mediaErrorResponse,
   publicMediaUrl,
   requireMediaUser,
+  MediaAuthError,
 } from '@/lib/server/media'
 import { API_BASE_URL } from '@/lib/api-base'
 import {
@@ -21,6 +22,22 @@ function safeName(name: string) {
     .slice(0, 60) || 'image'
 }
 
+async function previewUrls(
+  companyId: number,
+  authorization: string,
+  urls: string[],
+): Promise<{ preview_urls: Record<string, string>; public_urls: string[] }> {
+  const response = await fetch(`${API_BASE_URL}/companies/${companyId}/assets/preview-urls`, {
+    method: 'POST',
+    headers: { authorization, 'content-type': 'application/json' },
+    body: JSON.stringify({ urls }),
+    cache: 'no-store',
+  })
+  if (!response.ok) throw new Error('Could not authorize private media previews.')
+  const result = await response.json()
+  return { preview_urls: result.preview_urls || {}, public_urls: result.public_urls || [] }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const user = await requireMediaUser(request)
@@ -31,7 +48,7 @@ export async function GET(request: NextRequest) {
       include: ['customMetadata', 'httpMetadata'],
     })
 
-    const items = result.objects
+    let items = result.objects
       .sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime())
       .map(object => ({
         key: object.key,
@@ -43,12 +60,21 @@ export async function GET(request: NextRequest) {
       }))
 
     const authorization = request.headers.get('authorization')
-    if (authorization && items.length) {
-      await fetch(`${API_BASE_URL}/companies/${user.company_id}/assets/register`, {
+    if (!authorization) throw new Error('Authentication is required to preview private media.')
+    if (items.length) {
+      const registration = await fetch(`${API_BASE_URL}/companies/${user.company_id}/assets/register`, {
         method: 'POST',
         headers: { authorization, 'content-type': 'application/json' },
         body: JSON.stringify({ items }),
-      }).catch(() => undefined)
+      })
+      if (!registration.ok) throw new Error('Could not register media in the Property Vault.')
+      const previews = await previewUrls(user.company_id, authorization, items.map(item => item.url))
+      const publicUrls = new Set(previews.public_urls)
+      items = items.map(item => ({
+        ...item,
+        preview_url: previews.preview_urls[item.url] || item.url,
+        is_public: publicUrls.has(item.url),
+      }))
     }
 
     return Response.json({ items })
@@ -98,15 +124,20 @@ export async function POST(request: NextRequest) {
       url: publicMediaUrl(request, key),
     }
     const authorization = request.headers.get('authorization')
-    if (authorization) {
-      await fetch(`${API_BASE_URL}/companies/${user.company_id}/assets/register`, {
-        method: 'POST',
-        headers: { authorization, 'content-type': 'application/json' },
-        body: JSON.stringify(item),
-      }).catch(() => undefined)
+    if (!authorization) throw new Error('Authentication is required to preview private media.')
+    const registration = await fetch(`${API_BASE_URL}/companies/${user.company_id}/assets/register`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify(item),
+    })
+    if (!registration.ok) throw new Error('Could not register media in the Property Vault.')
+    const previews = await previewUrls(user.company_id, authorization, [item.url])
+    const itemWithPreview = {
+      ...item,
+      preview_url: previews.preview_urls[item.url] || item.url,
+      is_public: previews.public_urls.includes(item.url),
     }
-
-    return Response.json({ item }, { status: 201 })
+    return Response.json({ item: itemWithPreview }, { status: 201 })
   } catch (error) {
     return mediaErrorResponse(error)
   }
@@ -124,15 +155,18 @@ export async function DELETE(request: NextRequest) {
 
     const bucket = await getMediaBucket()
     const url = publicMediaUrl(request, key)
-    await bucket.delete(key)
     const authorization = request.headers.get('authorization')
-    if (authorization) {
-      await fetch(`${API_BASE_URL}/companies/${user.company_id}/assets/unregister`, {
-        method: 'POST',
-        headers: { authorization, 'content-type': 'application/json' },
-        body: JSON.stringify({ url }),
-      }).catch(() => undefined)
+    if (!authorization) throw new Error('Authentication is required to delete media.')
+    const unregister = await fetch(`${API_BASE_URL}/companies/${user.company_id}/assets/unregister`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ url }),
+    })
+    if (!unregister.ok) {
+      const body = await unregister.json().catch(() => ({}))
+      throw new MediaAuthError(body.message || 'Published assets cannot be deleted.', unregister.status)
     }
+    await bucket.delete(key)
     return Response.json({ deleted: true })
   } catch (error) {
     return mediaErrorResponse(error)

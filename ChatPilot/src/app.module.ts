@@ -27,6 +27,7 @@ import { LearningModule } from './learning/learning.module'
 import { AiRoutingModule } from './ai-routing/ai-routing.module'
 import { NotificationsModule } from './notifications/notifications.module'
 import { BuyerFinderModule } from './buyer-finder/buyer-finder.module'
+import { AdminSecretGuard } from './admin/admin-secret.guard'
 
 @Module({
   imports: [
@@ -58,8 +59,8 @@ import { BuyerFinderModule } from './buyer-finder/buyer-finder.module'
       adapter: ExpressAdapter,
       middleware: [
         bullBoardAuthMiddleware(
-          process.env.BULL_BOARD_USER || 'admin',
-          process.env.BULL_BOARD_PASSWORD || 'password',
+          process.env.BULL_BOARD_USER || '',
+          process.env.BULL_BOARD_PASSWORD || '',
         ),
       ],
     }),
@@ -77,6 +78,7 @@ import { BuyerFinderModule } from './buyer-finder/buyer-finder.module'
   controllers: [AppController],
   providers: [
     AppService,
+    AdminSecretGuard,
     {
       provide: APP_INTERCEPTOR,
       useClass: ResponseInterceptor,

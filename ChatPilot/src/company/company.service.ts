@@ -3,10 +3,13 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
+  ConflictException,
 } from '@nestjs/common'
 import { PrismaService } from 'src/prisma/prisma.service'
+import { ConfigsService } from 'src/config/config.service'
 import { CreateCompanyDto } from './dto/create-company.dto'
 import { companies } from '@prisma/client'
 import { Company } from 'src/utils/constants/types'
@@ -15,10 +18,12 @@ import { StorageService } from 'src/utils/services/storage.service'
 import { AiRoutingService } from 'src/ai-routing/ai-routing.service'
 import { AiWorkload } from 'src/ai-routing/ai-routing.types'
 import { decryptMessagesInPlace } from 'src/common/crypto/message-crypto'
+import { verifyInternalServiceKey, verifySignedMediaKey } from 'src/common/media-access'
 import {
   decryptContactFields,
   decryptContactsInPlace,
 } from 'src/common/crypto/contact-crypto'
+import { trustedMediaUrl, readTrustedMedia, trySignCompanyMedia } from 'src/common/trusted-media'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -46,6 +51,7 @@ export class CompanyService {
     private readonly aiRouting: AiRoutingService,
     @InjectQueue(BackgroundQueue.CONTENT)
     private readonly contentQueue: Queue,
+    @Optional() private readonly configsService?: ConfigsService,
   ) {}
 
   async findByPhone(targetPhone: number | string | bigint) {
@@ -626,6 +632,19 @@ Generate ONLY the system prompt text, no explanations.`,
     file: { originalname: string; buffer: Buffer; mimetype: string },
     description?: string,
   ) {
+    const fileType = this.getFileType(file.mimetype, file.originalname)
+    const isDocument =
+      file.mimetype === 'application/pdf' ||
+      /\.(pdf|docx?|xlsx?|pptx?)$/i.test(file.originalname)
+    if (
+      isDocument ||
+      ['pdf', 'doc', 'xls', 'ppt', 'document', 'spreadsheet', 'presentation'].includes(fileType)
+    ) {
+      throw new UnprocessableEntityException(
+        'Documents must be uploaded through the private media library',
+      )
+    }
+
     const fileUrl = await this.storageService.uploadCompanyAsset(
       companyId,
       file.originalname,
@@ -636,8 +655,6 @@ Generate ONLY the system prompt text, no explanations.`,
     if (!fileUrl) {
       throw new UnprocessableEntityException('Failed to upload file')
     }
-
-    const fileType = this.getFileType(file.mimetype, file.originalname)
 
     const asset = await this.prisma.company_assets.create({
       data: {
@@ -670,6 +687,78 @@ Generate ONLY the system prompt text, no explanations.`,
     }
   }
 
+  async canAccessPrivateMedia(key: string): Promise<boolean> {
+    const match = /^companies\/(\d+)\/[A-Za-z0-9._-]+$/.exec(key || '')
+    if (!match) return false
+    const companyId = Number(match[1])
+    if (!Number.isSafeInteger(companyId) || companyId <= 0) return false
+
+    const asset = await this.prisma.company_assets.findFirst({
+      where: {
+        company_id: companyId,
+        source: 'media-library',
+        source_ref: key,
+        file_type: 'pdf',
+      },
+      select: { id: true },
+    })
+    return Boolean(asset)
+  }
+
+  async canAccessMedia(
+    key: string,
+    expiresAt?: string,
+    signature?: string,
+    serviceKey?: string,
+  ): Promise<{ allowed: boolean; is_public: boolean }> {
+    const match = /^(?:companies|uploads\/company-assets)\/(\d+)\/[A-Za-z0-9._-]+$/.exec(key || '')
+    if (key?.includes('..')) return { allowed: false, is_public: false }
+    if (!match) return { allowed: false, is_public: false }
+    const companyId = Number(match[1])
+    if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+      return { allowed: false, is_public: false }
+    }
+    const asset = await this.prisma.company_assets.findFirst({
+      where: {
+        company_id: companyId,
+        OR: [{ source_ref: key }, { file_url: { endsWith: key } }],
+      },
+      select: { id: true, is_public: true, file_type: true, mime_type: true },
+    })
+    if (!asset) return { allowed: false, is_public: false }
+    const isDocument = /\.pdf$/i.test(key) || asset.file_type === 'pdf' ||
+      asset.mime_type?.toLowerCase() === 'application/pdf'
+    if (asset.is_public && !isDocument) return { allowed: true, is_public: true }
+    const secret = this.configsService?.chatPilotApiKey
+    return {
+      allowed:
+        verifyInternalServiceKey(serviceKey, secret) ||
+        verifySignedMediaKey(key, expiresAt, signature, secret),
+      is_public: false,
+    }
+  }
+
+  async createPreviewUrls(companyId: number, urls: string[]) {
+    const uniqueUrls = [...new Set((urls || []).filter(Boolean))].slice(0, 100)
+    if (!uniqueUrls.length) return { preview_urls: {}, public_urls: [] }
+    const assets = await this.prisma.company_assets.findMany({
+      where: { company_id: companyId, file_url: { in: uniqueUrls } },
+      select: { file_url: true, is_public: true },
+    })
+    const secret = this.configsService?.chatPilotApiKey
+    return {
+      preview_urls: Object.fromEntries(
+        assets.flatMap(asset => {
+          const preview = trySignCompanyMedia(asset.file_url, companyId, secret)
+          return preview ? [[asset.file_url, preview]] : []
+        }),
+      ),
+      public_urls: assets.filter(asset => asset.is_public &&
+        !/\.pdf$/i.test(asset.file_url) &&
+        trySignCompanyMedia(asset.file_url, companyId, secret)).map(asset => asset.file_url),
+    }
+  }
+
   async registerExternalMedia(
     companyId: number,
     input: {
@@ -680,8 +769,15 @@ Generate ONLY the system prompt text, no explanations.`,
       size?: number
     },
   ) {
-    if (!/^https:\/\//i.test(input.url)) {
-      throw new UnprocessableEntityException('Media URL must use HTTPS')
+    const parsed = trustedMediaUrl(input.url, companyId, true)
+    if (parsed.search || !input.name || typeof input.name !== 'string' ||
+        typeof input.contentType !== 'string' ||
+        !/^(application\/pdf|image\/(jpeg|png|webp|gif)|video\/(mp4|quicktime|webm))$/.test(input.contentType)) {
+      throw new UnprocessableEntityException('Invalid media registration')
+    }
+    const key = decodeURIComponent(parsed.pathname.slice('/media/'.length))
+    if (input.key !== undefined && input.key !== key) {
+      throw new UnprocessableEntityException('Media key does not match URL')
     }
     const fileType =
       input.contentType === 'application/pdf'
@@ -719,24 +815,8 @@ Generate ONLY the system prompt text, no explanations.`,
       })
       if (!extractedChildren) {
         try {
-          const response = await fetch(input.url, {
-            signal: AbortSignal.timeout(20_000),
-          })
-          if (response.ok) {
-            const length = Number(response.headers.get('content-length') || 0)
-            if (!length || length <= MAX_PDF_BYTES) {
-              const buffer = Buffer.from(await response.arrayBuffer())
-              if (buffer.length <= MAX_PDF_BYTES) {
-                await this.extractDocumentImages(
-                  companyId,
-                  asset.id,
-                  asset.file_name,
-                  buffer,
-                  'pdf',
-                )
-              }
-            }
-          }
+          const buffer = await readTrustedMedia(input.url, this.configsService?.chatPilotApiKey, MAX_PDF_BYTES, 20_000, companyId)
+          await this.extractDocumentImages(companyId, asset.id, asset.file_name, buffer, 'pdf')
         } catch (error) {
           this.logger.warn(
             `Could not extract R2 PDF images for asset ${asset.id}: ${error?.message}`,
@@ -769,6 +849,19 @@ Generate ONLY the system prompt text, no explanations.`,
   }
 
   async unregisterExternalMedia(companyId: number, url: string) {
+    const asset = await this.prisma.company_assets.findFirst({
+      where: {
+        company_id: companyId,
+        file_url: url,
+        source: 'media-library',
+      },
+      select: { id: true, is_public: true },
+    })
+    if (asset?.is_public) {
+      throw new ConflictException(
+        'This asset has been published and cannot be deleted while a public post may reference it.',
+      )
+    }
     const deleted = await this.prisma.company_assets.deleteMany({
       where: {
         company_id: companyId,
@@ -808,26 +901,7 @@ Generate ONLY the system prompt text, no explanations.`,
     })
     if (renderedPages && !forceRebuild) return renderedPages
 
-    const response = await fetch(document.file_url, {
-      signal: AbortSignal.timeout(30_000),
-    })
-    if (!response.ok) {
-      throw new ServiceUnavailableException(
-        `Could not download PDF ${document.id} for repair`,
-      )
-    }
-    const length = Number(response.headers.get('content-length') || 0)
-    if (length > MAX_PDF_BYTES) {
-      throw new UnprocessableEntityException(
-        `PDF ${document.id} exceeds the 60 MB indexing limit`,
-      )
-    }
-    const buffer = Buffer.from(await response.arrayBuffer())
-    if (!buffer.length || buffer.length > MAX_PDF_BYTES) {
-      throw new UnprocessableEntityException(
-        `PDF ${document.id} could not be read within the indexing limit`,
-      )
-    }
+    const buffer = await readTrustedMedia(document.file_url, this.configsService?.chatPilotApiKey, MAX_PDF_BYTES, 30_000, document.company_id)
 
     return this.extractDocumentImages(
       document.company_id,
@@ -1093,10 +1167,15 @@ Generate ONLY the system prompt text, no explanations.`,
   }
 
   async getAssets(companyId: number) {
-    return this.prisma.company_assets.findMany({
+    const assets = await this.prisma.company_assets.findMany({
       where: { company_id: companyId },
       orderBy: { created_at: 'desc' },
     })
+    const secret = this.configsService?.chatPilotApiKey
+    return assets.map(asset => ({
+      ...asset,
+      preview_url: trySignCompanyMedia(asset.file_url, companyId, secret),
+    }))
   }
 
   async deleteAsset(companyId: number, assetId: number) {

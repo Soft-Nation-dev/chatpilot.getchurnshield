@@ -173,7 +173,26 @@ export class AuthService {
         can_view_contact_phone: true,
         created_at: true,
         updated_at: true,
-        company: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            email: true,
+            monthly_lead_quota: true,
+            daily_lead_limit: true,
+            is_bot_activated: true,
+            whatsapp_connection_status: true,
+            business_details: true,
+            account_status: true,
+            subscription_plan: true,
+            subscription_status: true,
+            subscription_started_at: true,
+            subscription_expires_at: true,
+            suspended_at: true,
+            suspension_reason: true,
+          },
+        },
       },
     })
 

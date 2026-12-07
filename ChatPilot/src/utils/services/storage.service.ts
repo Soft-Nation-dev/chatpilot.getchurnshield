@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 
 @Injectable()
 export class StorageService {
@@ -49,7 +49,7 @@ export class StorageService {
   ): Promise<string | null> {
     const target = resolve(join(this.uploadsDir, relativePath))
 
-    if (!target.startsWith(this.uploadsDir)) {
+    if (!target.startsWith(this.uploadsDir + sep)) {
       this.logger.error('Rejected upload outside the uploads directory', {
         relativePath,
       })
@@ -89,15 +89,13 @@ export class StorageService {
 
   async deleteCompanyAsset(fileUrl: string): Promise<boolean> {
     try {
-      const marker = '/uploads/'
-      const index = fileUrl.indexOf(marker)
-      if (index === -1) return false
-
-      const relativePath = decodeURIComponent(
-        fileUrl.slice(index + marker.length),
-      )
+      const url = new URL(fileUrl)
+      if (url.origin !== new URL(this.publicBaseUrl).origin ||
+          !url.pathname.startsWith('/uploads/company-assets/')) return false
+      const relativePath = decodeURIComponent(url.pathname.slice('/uploads/'.length))
+      if (!/^company-assets\/\d+\/[^/\\]+$/.test(relativePath) || relativePath.includes('..')) return false
       const target = resolve(join(this.uploadsDir, relativePath))
-      if (!target.startsWith(this.uploadsDir)) return false
+      if (!target.startsWith(this.uploadsDir + sep)) return false
 
       await unlink(target)
       return true
