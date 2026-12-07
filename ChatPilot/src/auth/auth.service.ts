@@ -17,8 +17,12 @@ import { ResetPasswordDto } from './dto/reset-password.dto'
 import { AcceptInviteDto } from './dto/accept-invite.dto'
 import { CompanyService } from 'src/company/company.service'
 import { WhatsBaileyService } from 'src/utils/services/whats-bailey.service'
+import { createOtpCode, hashOtp, verifyOtpHash } from 'src/common/otp'
 
-const OTP_TTL_MS = 60 * 1000
+const OTP_TTL_MS = 5 * 60 * 1000
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000
+const OTP_MAX_ATTEMPTS = 5
+const PASSWORD_RESET_PURPOSE = 'password_reset'
 
 @Injectable()
 export class AuthService {
@@ -204,84 +208,119 @@ export class AuthService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
+    // Keep the response identical for known and unknown phone numbers.
+    const genericResponse = {
+      success: true,
+      message:
+        'If an account exists for this phone number, a verification code will be sent.',
+    }
     const user = await this.prisma.users.findUnique({
       where: { phone: dto.phone },
       select: { id: true, phone: true },
     })
+    if (!user) return genericResponse
 
-    if (!user) {
-      throw new UnauthorizedException('No account found with this phone number')
-    }
+    const now = new Date()
+    const recentChallenge = await this.prisma.auth_challenges.findFirst({
+      where: {
+        user_id: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+        consumed_at: null,
+        created_at: { gte: new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS) },
+      },
+      orderBy: { created_at: 'desc' },
+      select: { id: true },
+    })
+    if (recentChallenge) return genericResponse
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString()
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS)
+    // Invalidate older outstanding codes before issuing a new challenge.
+    await this.prisma.auth_challenges.updateMany({
+      where: {
+        user_id: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+        consumed_at: null,
+      },
+      data: { consumed_at: now },
+    })
+
+    const otp = createOtpCode()
+    const challenge = await this.prisma.auth_challenges.create({
+      data: {
+        user_id: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+        code_hash: hashOtp(otp, this.configsService.otpHashSecret),
+        expires_at: new Date(now.getTime() + OTP_TTL_MS),
+        max_attempts: OTP_MAX_ATTEMPTS,
+      },
+      select: { id: true },
+    })
 
     try {
-      await this.prisma.users.update({
-        where: { phone: dto.phone },
-        data: { otp_code: otp, otp_expires_at: expiresAt },
-        select: { id: true },
+      const deliveryCompany = await this.companyService.findById(
+        this.configsService.otpDeliveryCompanyId,
+      )
+      if (!deliveryCompany) throw new Error('OTP delivery is not configured')
+      await this.whatsBaileyService.sendMessage(
+        deliveryCompany,
+        Number(dto.phone),
+        `Your ChatPilot password reset code is: *${otp}*\\n\\nThis code expires in 5 minutes. Do not share it with anyone.`,
+      )
+    } catch {
+      await this.prisma.auth_challenges.updateMany({
+        where: { id: challenge.id, consumed_at: null },
+        data: { consumed_at: new Date() },
       })
-    } catch (error) {
-      this.logger.error('Failed to store OTP in database', error?.message)
-      throw new UnauthorizedException(
-        'Password reset is temporarily unavailable. Please try again later.',
-      )
+      // Never log delivery exceptions: provider errors can contain destination data.
+      this.logger.warn('Password recovery code delivery failed')
     }
 
-    // Send OTP via Company 1's WhatsApp
-    try {
-      const company = await this.companyService.findById(1)
-      if (company) {
-        await this.whatsBaileyService.sendMessage(
-          company,
-          Number(dto.phone),
-          `Your ChatPilot verification code is: *${otp}*\n\nThis code expires in 1 minute. Do not share it with anyone.`,
-        )
-      } else {
-        this.logger.error('Company 1 not found for OTP sending')
-        throw new Error('OTP service unavailable')
-      }
-    } catch (error) {
-      this.logger.error('Failed to send OTP via WhatsApp', error?.message)
-      throw new UnauthorizedException(
-        'Failed to send OTP. Please make sure your WhatsApp number is correct.',
-      )
-    }
-
-    return { success: true, message: 'OTP sent to your WhatsApp' }
+    return genericResponse
   }
 
   async verifyOtp(dto: VerifyOtpDto) {
-    let user: {
-      id: number
-      phone: string
-      otp_code: string | null
-      otp_expires_at: Date | null
-    } | null
+    const user = await this.prisma.users.findUnique({
+      where: { phone: dto.phone },
+      select: { id: true },
+    })
+    if (!user) throw new UnauthorizedException('Invalid or expired OTP')
 
-    try {
-      user = await this.prisma.users.findUnique({
-        where: { phone: dto.phone },
-        select: { id: true, phone: true, otp_code: true, otp_expires_at: true },
-      })
-    } catch (error) {
-      this.logger.error('Failed to verify OTP - database error', error?.message)
-      throw new UnauthorizedException(
-        'OTP verification is temporarily unavailable. Please try again later.',
-      )
-    }
-
-    if (!user) {
-      throw new UnauthorizedException('No account found with this phone number')
-    }
+    const now = new Date()
+    const challenge = await this.prisma.auth_challenges.findFirst({
+      where: {
+        user_id: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      orderBy: { created_at: 'desc' },
+    })
+    if (!challenge) throw new UnauthorizedException('Invalid or expired OTP')
 
     if (
-      !user.otp_code ||
-      !user.otp_expires_at ||
-      user.otp_code !== dto.otp ||
-      user.otp_expires_at < new Date()
+      !verifyOtpHash(dto.otp, challenge.code_hash, this.configsService.otpHashSecret)
     ) {
+      await this.prisma.auth_challenges.updateMany({
+        where: {
+          id: challenge.id,
+          consumed_at: null,
+          attempts: { lt: OTP_MAX_ATTEMPTS },
+        },
+        data: { attempts: { increment: 1 } },
+      })
+      throw new UnauthorizedException('Invalid or expired OTP')
+    }
+
+    const verified = await this.prisma.auth_challenges.updateMany({
+      where: {
+        id: challenge.id,
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      data: { verified_at: now },
+    })
+    if (verified.count !== 1) {
       throw new UnauthorizedException('Invalid or expired OTP')
     }
 
@@ -289,59 +328,69 @@ export class AuthService {
   }
 
   async resetPassword(dto: ResetPasswordDto) {
-    let user: {
-      id: number
-      phone: string
-      otp_code: string | null
-      otp_expires_at: Date | null
-    } | null
+    const user = await this.prisma.users.findUnique({
+      where: { phone: dto.phone },
+      select: { id: true },
+    })
+    if (!user) throw new UnauthorizedException('Invalid or expired OTP')
 
-    try {
-      user = await this.prisma.users.findUnique({
-        where: { phone: dto.phone },
-        select: { id: true, phone: true, otp_code: true, otp_expires_at: true },
-      })
-    } catch (error) {
-      this.logger.error(
-        'Failed to reset password - database error',
-        error?.message,
-      )
-      throw new UnauthorizedException(
-        'Password reset is temporarily unavailable. Please try again later.',
-      )
-    }
-
-    if (!user) {
-      throw new UnauthorizedException('No account found with this phone number')
-    }
+    const now = new Date()
+    const challenge = await this.prisma.auth_challenges.findFirst({
+      where: {
+        user_id: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+        verified_at: { not: null },
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      orderBy: { created_at: 'desc' },
+    })
+    if (!challenge) throw new UnauthorizedException('Invalid or expired OTP')
 
     if (
-      !user.otp_code ||
-      !user.otp_expires_at ||
-      user.otp_code !== dto.otp ||
-      user.otp_expires_at < new Date()
+      !verifyOtpHash(dto.otp, challenge.code_hash, this.configsService.otpHashSecret)
     ) {
+      await this.prisma.auth_challenges.updateMany({
+        where: {
+          id: challenge.id,
+          consumed_at: null,
+          attempts: { lt: OTP_MAX_ATTEMPTS },
+        },
+        data: { attempts: { increment: 1 } },
+      })
       throw new UnauthorizedException('Invalid or expired OTP')
     }
 
     const hashedPassword = await bcrypt.hash(dto.new_password, 10)
+    await this.prisma.$transaction(async tx => {
+      // Conditional consumption makes concurrent reset/replay attempts single-use.
+      const consumed = await tx.auth_challenges.updateMany({
+        where: {
+          id: challenge.id,
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          code_hash: challenge.code_hash,
+          verified_at: { not: null },
+          consumed_at: null,
+          expires_at: { gt: now },
+          attempts: { lt: OTP_MAX_ATTEMPTS },
+        },
+        data: { consumed_at: now },
+      })
+      if (consumed.count !== 1) {
+        throw new UnauthorizedException('Invalid or expired OTP')
+      }
 
-    try {
-      await this.prisma.users.update({
-        where: { phone: dto.phone },
+      await tx.users.update({
+        where: { id: user.id },
         data: {
           password: hashedPassword,
-          otp_code: null,
-          otp_expires_at: null,
+          token_version: { increment: 1 },
         },
         select: { id: true },
       })
-    } catch (error) {
-      this.logger.error('Failed to update password in database', error?.message)
-      throw new UnauthorizedException(
-        'Password reset is temporarily unavailable. Please try again later.',
-      )
-    }
+    })
 
     return { success: true, message: 'Password reset successfully' }
   }
