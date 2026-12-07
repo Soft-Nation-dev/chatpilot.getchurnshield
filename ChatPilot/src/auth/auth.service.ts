@@ -270,7 +270,7 @@ export class AuthService {
       await this.whatsBaileyService.sendMessage(
         deliveryCompany,
         Number(dto.phone),
-        `Your ChatPilot password reset code is: *${otp}*\\n\\nThis code expires in 5 minutes. Do not share it with anyone.`,
+        `Your ChatPilot password reset code is: *${otp}*\n\nThis code expires in 5 minutes. Do not share it with anyone.`,
       )
     } catch {
       await this.prisma.auth_challenges.updateMany({
