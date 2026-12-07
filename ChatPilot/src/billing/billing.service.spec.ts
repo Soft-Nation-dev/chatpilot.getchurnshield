@@ -108,6 +108,37 @@ describe('BillingService checkout security', () => {
     }))
   })
 
+  it('rejects a verified Flutterwave amount even one kobo below the invoice', async () => {
+    const previousHash = process.env.FLUTTERWAVE_SECRET_HASH
+    const previousKey = process.env.FLUTTERWAVE_SECRET_KEY
+    try {
+      process.env.FLUTTERWAVE_SECRET_HASH = 'test-hash'
+      process.env.FLUTTERWAVE_SECRET_KEY = 'test-key'
+      const transaction = {
+        provider: 'flutterwave', reference: 'gcs_test', status: 'pending', amount_ngn: 60000,
+      }
+      const prisma = {
+        billing_transactions: { findUnique: jest.fn().mockResolvedValue(transaction) },
+        $transaction: jest.fn(),
+      }
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true, json: async () => ({
+          data: { status: 'successful', tx_ref: 'gcs_test', currency: 'NGN', amount: '59999.99' },
+        }),
+      }) as any
+      const service = new BillingService(prisma as any)
+      await expect(service.handleFlutterwaveWebhook('test-hash', {
+        event: 'charge.completed', data: { tx_ref: 'gcs_test', id: 123 },
+      })).rejects.toThrow('Flutterwave transaction verification failed')
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+    } finally {
+      if (previousHash === undefined) delete process.env.FLUTTERWAVE_SECRET_HASH
+      else process.env.FLUTTERWAVE_SECRET_HASH = previousHash
+      if (previousKey === undefined) delete process.env.FLUTTERWAVE_SECRET_KEY
+      else process.env.FLUTTERWAVE_SECRET_KEY = previousKey
+    }
+  })
+
   it('rejects invalid Paystack webhook signatures before reading payment records', async () => {
     process.env.PAYSTACK_SECRET_KEY = 'test-secret'
     const prisma = { billing_transactions: { findUnique: jest.fn() } }

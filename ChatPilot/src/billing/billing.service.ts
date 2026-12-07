@@ -237,7 +237,7 @@ export class BillingService {
       data?.status !== 'successful' ||
       data?.tx_ref !== transaction.reference ||
       data?.currency !== 'NGN' ||
-      Math.round(Number(data?.amount)) !== transaction.amount_ngn
+      Number(data?.amount) !== transaction.amount_ngn
     ) {
       throw new UnauthorizedException('Flutterwave transaction verification failed')
     }
