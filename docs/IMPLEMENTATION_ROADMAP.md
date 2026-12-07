@@ -257,3 +257,4 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Groups 1 and 7 connected-source ownership and recovery | cloud-work | CI pending | Restrict social credential lookup by company and platform and preserve scan checkpoints on partial comment retrieval. |
 
 | 2026-12-07 | Group 9 first monthly invoice | cloud-work | CI pending | Add invoice-linked checkout, partial credit, duplicate-callback protection and full-payment activation across Solo, Agency and Enterprise. Historical ambiguous references require reconciliation. |
+| 2026-12-07 | Groups 9 and 10 invoice integration | cloud-work | CI pending | Exercise both installments and duplicate callbacks through BillingService on disposable PostgreSQL for all three monthly plans. |

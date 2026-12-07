@@ -16,8 +16,21 @@ permissions:
 jobs:
   api:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: churnshield_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s
+          --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/churnshield_ci
+      BILLING_POSTGRES_CI: '1'
     defaults:
       run:
         working-directory: ChatPilot
@@ -30,6 +43,17 @@ jobs:
           cache-dependency-path: ChatPilot/package-lock.json
       - run: npm ci
       - run: npm exec -- prisma generate
+      - name: Apply billing migrations to disposable invoice fixture
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE companies (
+            id SERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT,
+            subscription_plan TEXT, subscription_cycle TEXT, subscription_status TEXT,
+            subscription_started_at TIMESTAMPTZ, subscription_expires_at TIMESTAMPTZ
+          );
+          SQL
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207140000_add_billing_transactions/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207160000_billing_invoices/migration.sql
       - run: npm test -- --runInBand
       - run: npm run build
 

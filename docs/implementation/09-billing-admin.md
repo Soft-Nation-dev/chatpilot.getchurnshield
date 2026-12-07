@@ -51,3 +51,5 @@ Checkout reserves one pending payment per invoice under a workspace row lock. Ve
 Commits `0153eb1` and `1b0192e` close a controller-level privilege gap: the authenticated current-billing endpoint previously returned subscription and payment transaction details to any workspace member. It now requires the owner role, matching the documented owner-only billing workflow. Controller regression tests cover owner access and manager/agent denial. The public plan catalogue remains public; checkout remains owner-only; payment webhooks remain signature-verified.
 
 Flutterwave settlement now requires the verified NGN amount to match the invoice without rounding. A regression case checks that a payment one kobo short cannot enter settlement. Provider sandbox acceptance remains pending.
+
+The API CI job applies the billing migrations to a disposable PostgreSQL 16 fixture. The database tests exercise hosted-checkout reservation and signed test webhooks for each plan, concurrent duplicate callbacks, invoice identity, full credit, activation and refusal of a second full charge. Provider calls in this fixture are mocked.

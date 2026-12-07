@@ -298,6 +298,7 @@ export class BillingService {
           await tx.billing_invoices.update({ where: { id: invoice.id }, data: { settled_at: now } })
           await tx.companies.update({
             where: { id: invoice.company_id },
+            select: { id: true },
             data: {
               subscription_plan: invoice.plan_code, subscription_cycle: invoice.billing_cycle,
               subscription_status: 'active', subscription_started_at: now,
