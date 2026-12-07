@@ -171,12 +171,18 @@ Maintain the individual group records under `docs/implementation/` as work progr
 
 ## Batch 9 — Subscriptions, Paystack and administration (P2)
 
-- [ ] Inspect the existing GetChurnShield website repository for its Paystack integration when this batch begins.
-- [ ] Reuse/port the established verified payment flow rather than inventing a second implementation.
-- [ ] Wait for the owner to provide subscription plans, prices, quotas and entitlements.
-- [ ] Define subscription lifecycle and enforce it across APIs and background jobs.
-- [ ] Verify Paystack webhooks, signatures, idempotency and payment reconciliation.
-- [ ] Strengthen platform admin identity, audit trail and sensitive actions.
+- [x] Inspect both accessible GetChurnShield website repositories; they contain legacy churn-retention/telemetry flows and no reusable Paystack/Flutterwave integration for this real-estate product. Do not copy their unrelated MAU pricing.
+- [x] Use the owner-supplied real-estate pricing flyer as the commercial source of truth for Solo Realtor, Agency / Team and Enterprise.
+- [x] Add tenant-scoped payment transaction ledger, subscription cycle field and migrations.
+- [x] Add plan catalogue and quoted monthly, six-month (60% upfront) and annual (70% upfront) amounts, plus setup deposit/balance amounts.
+- [x] Add owner-only hosted Paystack and Flutterwave checkout initialization.
+- [x] Verify webhook signatures and provider-side transaction status, currency, reference and amount before settlement; make pending-to-paid settlement idempotent.
+- [x] Add owner billing page, transaction history and admin billing-cycle visibility.
+- [ ] Confirm whether setup payments are additional fees or credited against subscription amounts before enabling live checkout.
+- [ ] Configure provider secrets in deployment secret storage; run Paystack and Flutterwave sandbox tests and configure callback/webhook URLs.
+- [ ] Complete payment reconciliation, refunds/chargebacks, cancellation/renewal handling and failed-checkout cleanup.
+- [ ] Enforce plan entitlements across team, WhatsApp, social, lead and AI operations; current catalogue is not an enforcement layer.
+- [ ] Strengthen payment-related admin audit trail and verify production-equivalent migrations.
 - [ ] Standardize owner/manager/agent permissions and team-member revocation.
 
 ## Batch 10 — Tests, performance and technical debt (P3)
@@ -220,3 +226,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 5 extraction checkpoint | `a0ff1ad` / `81f283f` | CI pending | Exact image ordering, conservative association, preserve existing mappings and null facts; partial. See `docs/implementation/05-property-media.md`. |
 
 | 2026-12-07 | Groups 6–10 initial checkpoints | `1fff814`, `d8fcd6a`, `d8d5e38`, `6f1bb97`, `2b8e564` | CI pending | Follow-up reporting, exclusive allocation, partial publication checkpoints, billing repository path assessment and dependency audit baseline. All groups remain incomplete; see individual records 06–10. |
+
+| 2026-12-07 | Group 9 billing implementation | `7ca99d9`, `3182699`, `373becd`, `39386ec`, `97c886b`, `be7b6d8`, `312391f`, `99e2c9a`, `d6516a2`, `5fad601`, `62d158e`, `87aa12f`, `d2cee24`, `e81d7e1`, `9541cce`, `7266f6b`, `7e1e1d8`, `d5b9687`, `b0dbf44`, `0abf879`, `c737168`, `e957b3e`, `5cd0dc4`, `dd94779`, `b2d810f`, `044f765`, `cbb025d` | CI pending | Plan catalogue, ledger, hosted checkout, signed provider verification, idempotent settlement, owner billing UI and admin billing cycle implemented. Live provider setup and plan-entitlement enforcement remain open. See `docs/implementation/09-billing-admin.md`. |
