@@ -216,3 +216,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 4 stale event ownership follow-up | `e7d2d88` / `8cf0b22` | CI not yet confirmed; focused regression test added | Guard credential updates, message upsert/cache writes and delivery receipts against superseded sockets. Validation pending. |
 
 | 2026-12-07 | Group 4 reconnect preservation | `3e07240` / `1bf10525` | Prior head CI 47825360015 passed; new CI pending | Ordinary connect requests no longer log out inactive sessions; regression test added. Live reconnect and durable delivery work remain open. |
+
+| 2026-12-07 | Group 5 extraction checkpoint | `a0ff1ad` / `81f283f` | CI pending | Exact image ordering, conservative association, preserve existing mappings and null facts; partial. See `docs/implementation/05-property-media.md`. |
