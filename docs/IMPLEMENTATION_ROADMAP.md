@@ -218,3 +218,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 4 reconnect preservation | `3e07240` / `1bf10525` | Prior head CI 47825360015 passed; new CI pending | Ordinary connect requests no longer log out inactive sessions; regression test added. Live reconnect and durable delivery work remain open. |
 
 | 2026-12-07 | Group 5 extraction checkpoint | `a0ff1ad` / `81f283f` | CI pending | Exact image ordering, conservative association, preserve existing mappings and null facts; partial. See `docs/implementation/05-property-media.md`. |
+
+| 2026-12-07 | Groups 6–10 initial checkpoints | `1fff814`, `d8fcd6a`, `d8d5e38`, `6f1bb97`, `2b8e564` | CI pending | Follow-up reporting, exclusive allocation, partial publication checkpoints, billing repository path assessment and dependency audit baseline. All groups remain incomplete; see individual records 06–10. |
