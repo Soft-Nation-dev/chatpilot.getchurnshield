@@ -31,35 +31,44 @@ export const createPrismaAuthState = async (
     ? parseSessionState(initialData.keys, BufferJSON.reviver)
     : {};
 
-  const debouncedSaveState = () => {
-    if (writeTimeout) {
-      clearTimeout(writeTimeout);
-    }
-    writeTimeout = setTimeout(async () => {
-      writeTimeout = undefined;
-      try {
-        const jsonData = {
-          creds: encryptSessionState(JSON.stringify(creds, BufferJSON.replacer)),
-          keys: encryptSessionState(JSON.stringify(keys, BufferJSON.replacer)),
-        };
-
-        await prisma.whats_app_session.upsert({
-          where: { sessionId },
-          create: {
-            sessionId,
-            ...jsonData,
-          },
-          update: {
-            ...jsonData,
-          },
-        });
-        console.log('WhatsApp auth state saved securely.');
-      } catch (err) {
-        // Avoid logging session material or provider/database payloads.
-        console.error('Failed to save encrypted WhatsApp auth state.');
+  const persistState = async () => {
+    try {
+      const jsonData = {
+        creds: encryptSessionState(JSON.stringify(creds, BufferJSON.replacer)),
+        keys: encryptSessionState(JSON.stringify(keys, BufferJSON.replacer)),
       }
-    }, 50);
-  };
+
+      await prisma.whats_app_session.upsert({
+        where: { sessionId },
+        create: {
+          sessionId,
+          ...jsonData,
+        },
+        update: {
+          ...jsonData,
+        },
+      })
+      console.log('WhatsApp auth state saved securely.')
+    } catch {
+      // Avoid logging session material or provider/database payloads.
+      console.error('Failed to save encrypted WhatsApp auth state.')
+      throw new Error('Failed to persist WhatsApp auth state')
+    }
+  }
+
+  const debouncedSaveState = () => {
+    if (writeTimeout) clearTimeout(writeTimeout)
+    writeTimeout = setTimeout(() => {
+      writeTimeout = undefined
+      void persistState().catch(() => undefined)
+    }, 50)
+  }
+
+  const flush = async () => {
+    if (writeTimeout) clearTimeout(writeTimeout)
+    writeTimeout = undefined
+    await persistState()
+  }
 
   // Re-save legacy plaintext rows in encrypted form without resetting sessions.
   if (initialData?.creds || initialData?.keys) debouncedSaveState();
@@ -100,5 +109,6 @@ export const createPrismaAuthState = async (
     saveCreds: () => {
       debouncedSaveState();
     },
+    flush,
   };
 };
