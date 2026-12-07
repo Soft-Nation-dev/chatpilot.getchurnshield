@@ -25,7 +25,31 @@ export class ContentPublisherService {
     })
 
     if (!post) return 'not_found'
+    if (post.status === 'publishing') return 'already_processing'
     if (!['approved', 'scheduled', 'published'].includes(post.status)) return 'not_approved'
+
+    const platforms = (post.platforms || 'facebook,instagram')
+      .split(',')
+      .map(p => p.trim())
+      .filter(Boolean)
+
+    const wantsFacebook = platforms.includes(SOCIAL_PLATFORM.FACEBOOK)
+    const wantsInstagram = platforms.includes(SOCIAL_PLATFORM.INSTAGRAM)
+    const alreadyComplete =
+      (!wantsFacebook || Boolean(post.fb_post_id)) &&
+      (!wantsInstagram || Boolean(post.ig_post_id))
+
+    if (post.status === 'published' && alreadyComplete) {
+      return 'already_published'
+    }
+
+    // One worker owns the attempt before it can expose media or contact Meta.
+    // A crash leaves a visible publishing state for reconciliation.
+    const claim = await this.prisma.content_posts.updateMany({
+      where: { id: postId, status: post.status, updated_at: post.updated_at },
+      data: { status: 'publishing' },
+    })
+    if (claim.count !== 1) return 'already_processing'
 
     if (!PUBLISH_ENABLED) {
       await this.fail(
@@ -43,21 +67,6 @@ export class ContentPublisherService {
     if (!accounts.length) {
       await this.fail(postId, 'no connected social account', post.company_id)
       return 'no_account'
-    }
-
-    const platforms = (post.platforms || 'facebook,instagram')
-      .split(',')
-      .map(p => p.trim())
-      .filter(Boolean)
-
-    const wantsFacebook = platforms.includes(SOCIAL_PLATFORM.FACEBOOK)
-    const wantsInstagram = platforms.includes(SOCIAL_PLATFORM.INSTAGRAM)
-    const alreadyComplete =
-      (!wantsFacebook || Boolean(post.fb_post_id)) &&
-      (!wantsInstagram || Boolean(post.ig_post_id))
-
-    if (post.status === 'published' && alreadyComplete) {
-      return 'already_published'
     }
 
     const message = [post.caption, post.hashtags].filter(Boolean).join('\n\n')

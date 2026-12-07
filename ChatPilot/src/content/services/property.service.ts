@@ -39,8 +39,8 @@ export class PropertyService {
     await this.detail(companyId, propertyId)
     await this.assertOwnedMedia(companyId, dto)
     const property = await this.prisma.properties.update({
-      where: { id: propertyId },
-      data: this.toData(dto),
+      where: { id: propertyId, company_id: companyId },
+      data: { ...this.toData(dto), manually_edited_at: new Date() },
     })
     return this.withPreviewUrls(property)
   }

@@ -538,11 +538,16 @@ export class MediaIntelligenceService {
       )
       const images = this.imagesForExtractedProperty(property, children)
       if (duplicate) {
+        if (duplicate.source_asset_id == null || duplicate.manually_edited_at) {
+          // Count the recognized listing without changing the curated row.
+          saved++
+          continue
+        }
         const mergedImages = [
           ...new Set([...this.urls(duplicate.image_urls), ...images]),
         ]
         await this.prisma.properties.update({
-          where: { id: duplicate.id },
+          where: { id: duplicate.id, company_id: document.company_id, manually_edited_at: null },
           data: {
             description: this.richerText(
               duplicate.description,
@@ -623,7 +628,7 @@ export class MediaIntelligenceService {
 
   async reconcileCompanyProperties(companyId: number): Promise<number> {
     const properties = await this.prisma.properties.findMany({
-      where: { company_id: companyId, status: { not: 'hidden' } },
+      where: { company_id: companyId, status: { not: 'hidden' }, source_asset_id: { not: null }, manually_edited_at: null },
       orderBy: { id: 'asc' },
     })
     const keepers: typeof properties = []
@@ -674,13 +679,13 @@ export class MediaIntelligenceService {
           data: { property_id: keeper.id },
         }),
         this.prisma.properties.update({
-          where: { id: keeper.id },
+          where: { id: keeper.id, company_id: companyId, manually_edited_at: null },
           data: merged,
         }),
         // Keep the redundant source row recoverable for audit/manual review,
         // but remove it from chat matching and content rotation.
         this.prisma.properties.update({
-          where: { id: candidate.id },
+          where: { id: candidate.id, company_id: companyId, manually_edited_at: null },
           data: { status: 'hidden' },
         }),
       ])

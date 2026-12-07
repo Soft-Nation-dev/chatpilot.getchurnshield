@@ -258,3 +258,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 
 | 2026-12-07 | Group 9 first monthly invoice | cloud-work | CI pending | Add invoice-linked checkout, partial credit, duplicate-callback protection and full-payment activation across Solo, Agency and Enterprise. Historical ambiguous references require reconciliation. |
 | 2026-12-07 | Groups 9 and 10 invoice integration | cloud-work | CI pending | Exercise both installments and duplicate callbacks through BillingService on disposable PostgreSQL for all three monthly plans. |
+| 2026-12-07 | Group 8 publication concurrency | cloud-work | CI pending | Guard provider calls and edit/delete during publication; interrupted claims require provider reconciliation. Suppress unreadable v2 ciphertext in comment display. |
+| 2026-12-07 | Group 5 property edit provenance | cloud-work | CI pending | Add an optional manual-edit timestamp and preserve curated rows during PDF matching and reconciliation. Older imported rows lack a reliable edit history. |

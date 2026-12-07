@@ -290,6 +290,19 @@ describe('MediaIntelligenceService document extraction', () => {
     expect(selected).toEqual(['https://chatpilot.trygetchurnshield.com/media/companies/6/two.jpg'])
   })
 
+  it.each([{ source_asset_id: null }, { source_asset_id: 12, manually_edited_at: new Date() }])(
+    'preserves a curated listing when extraction recognizes it again', async provenance => {
+      const row = { id: 4, title: 'Lekki Duplex', location: 'Lekki', price: 200000, ...provenance }
+      const properties = { findMany: jest.fn().mockResolvedValue([row]), update: jest.fn(), create: jest.fn() }
+      const service = new MediaIntelligenceService({ properties } as any, {} as any, {} as any)
+      await expect((service as any).saveDocumentProperties(
+        { id: 12, company_id: 6 }, [{ ...row, description: 'Extracted text' }], [],
+      )).resolves.toBe(1)
+      expect(properties.update).not.toHaveBeenCalled()
+      expect(properties.create).not.toHaveBeenCalled()
+    },
+  )
+
   it('does not deduplicate generic titles without corroborating facts', () => {
     const service = new MediaIntelligenceService(
       {} as any,

@@ -53,7 +53,7 @@ describe('Post comment access', () => {
       {
         id: 8,
         platform: 'facebook',
-        text: 'enc:v1:broken',
+        text: 'enc:v2:broken',
         reply_text: null,
         action: 'received',
         social_account_id: null,
