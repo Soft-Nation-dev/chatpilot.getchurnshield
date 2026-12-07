@@ -95,10 +95,14 @@ export function getPaymentQuote(
       : plan.annualTotalNgn
 
   let amountNgn: number
+  let totalNgn = total
   let remainingNgn = 0
   if (paymentType === 'setup_deposit') {
+    totalNgn = plan.setupDepositNgn + plan.setupBalanceNgn
     amountNgn = plan.setupDepositNgn
+    remainingNgn = plan.setupBalanceNgn
   } else if (paymentType === 'setup_balance') {
+    totalNgn = plan.setupDepositNgn + plan.setupBalanceNgn
     amountNgn = plan.setupBalanceNgn
   } else if (paymentType === 'subscription_upfront') {
     const percentage = cycle === 'monthly' ? 100 : cycle === 'six_months' ? 60 : 70
@@ -112,7 +116,7 @@ export function getPaymentQuote(
 
   return {
     amountNgn,
-    totalNgn: total,
+    totalNgn,
     remainingNgn,
     durationMonths: cycle === 'monthly' ? 1 : cycle === 'six_months' ? 6 : 12,
     currency: 'NGN' as const,
