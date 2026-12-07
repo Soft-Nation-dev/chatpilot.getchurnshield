@@ -91,3 +91,10 @@ Continue on `cloud-work`. Close the CI validation checkpoint first. Then add non
 ## Completion status
 
 **Implemented:** partial. **Tested:** all four CI jobs passed in run `47822399567`, including infrastructure shell/Compose validation. **Merged:** no. **Deployed:** no. **Production-verified:** no. Staging, backup/restore, monitoring and rollback failure-injection remain open.
+
+
+## Backup/restore tooling checkpoint
+
+Added encrypted PostgreSQL and Redis backup scripts plus a guarded PostgreSQL restore script that only accepts `RESTORE_TARGET_ENV=staging` and does not drop existing objects. Backup payloads are encrypted with `age`, checksummed, and written with restrictive permissions. Added `docs/BACKUP_RESTORE.md` with the procedure and an owner-review retention proposal. CI syntax validation includes these scripts.
+
+Not complete: no staging environment is provisioned, no backup script has been run against production, no restore rehearsal has occurred, R2 backup/versioning is not automated, and monitoring/retention schedules are not activated. Keep this group open until non-production restore evidence and owner-approved policy exist.
