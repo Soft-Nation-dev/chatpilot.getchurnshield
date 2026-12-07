@@ -137,7 +137,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 
 - [ ] Verify workload-specific Cloudflare/Groq/Gemini routing and fallback policies.
 - [ ] Standardize provider errors, timeouts, quota handling and retry behavior.
-- [ ] Prevent duplicate tool execution during provider retries.
+- [x] Prevent duplicate identical tool execution within a provider turn and restrict fallback tools after side effects; [ ] add durable action keys across queue/job retries.
 - [ ] Apply customer-output safety/grounding checks to all outbound AI paths.
 - [ ] Protect tools against prompt injection and unauthorized business actions.
 - [ ] Prevent fabricated inventory, pricing, availability and booking confirmations.
@@ -241,3 +241,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 3 backup/restore tooling | `773fc59`, `c4dc063`, `13da84e`, `d03cfd6`, `9da25d2`, `30d6ccc`, `3159d30`, `f9dfde3`, `f3e5777`, `de2e2c9`, `7a0fcc5`, `ec00c7a`, `ba8b7ee` | CI pending | Added age-encrypted PostgreSQL/Redis backup scripts, checksum validation, guarded empty-staging PostgreSQL restore and runbook. No production backup or restore executed; staging, R2 and owner-approved retention remain open. |
 
 | 2026-12-07 | Group 4 delivery receipt states | `49788ff`, `18f7da8`, `d23f9df`, `43dc64f`, `6a1ebfb` | CI pending | Added sent/delivered/read columns, backfilled existing acknowledged messages, and made webhook receipt transitions monotonic. Durable send idempotency and retry/backoff remain open. |
+
+| 2026-12-07 | Group 6 tool deduplication | `aaf1764`, `f4a42ad`, `9700775` | CI pending | Added per-turn argument-hash cache so concurrent identical AI tool calls execute once; ambiguous rejected calls are not retried within the turn. Durable cross-job idempotency remains open. |
