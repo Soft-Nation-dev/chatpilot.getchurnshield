@@ -16,8 +16,7 @@ trap cleanup ERR INT TERM
 
 pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-acl --file="$tmp"
 pg_restore --list "$tmp" >/dev/null
-sha256sum "$tmp" > "$tmp.sha256"
 mv "$tmp" "$target"
-mv "$tmp.sha256" "$target.sha256"
+sha256sum "$target" > "$target.sha256"
 chmod 600 "$target" "$target.sha256"
 printf 'PostgreSQL backup created: %s\n' "$target"
