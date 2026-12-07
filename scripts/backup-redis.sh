@@ -16,8 +16,7 @@ trap cleanup ERR INT TERM
 
 redis-cli -u "$REDIS_URL" --rdb "$tmp"
 test -s "$tmp"
-sha256sum "$tmp" > "$tmp.sha256"
 mv "$tmp" "$target"
-mv "$tmp.sha256" "$target.sha256"
+sha256sum "$target" > "$target.sha256"
 chmod 600 "$target" "$target.sha256"
 printf 'Redis backup created: %s\n' "$target"
