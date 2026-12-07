@@ -82,3 +82,11 @@ Continue on `cloud-work`. Latest CI passed. Next, test reconnect timer cleanup a
 ## Completion status
 
 **Implemented:** partial. **Tested:** lifecycle tests added; latest CI passed. **Merged:** no. **Deployed:** no. **Production-verified:** no. Group 4 remains in progress.
+
+## Receipt and stale-socket checkpoint
+
+- Commits: 806eca2, c9a7b78, 3e4f49d.
+- Files: WB/src/whatsapp/session-manager.ts and session-manager.spec.ts.
+- Process every eligible outbound delivered/read receipt, skip invalid/unsupported updates, await connection handler errors, ignore superseded socket connection and message processing events.
+- Added two regression tests; execution pending CI. No migration, environment change or production deployment.
+- Remaining: stale credential/cache event audit, durable send idempotency, retry persistence, monotonic delivery state, reconnect integration tests, media limits and takeover race.
