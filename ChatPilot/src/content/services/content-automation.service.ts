@@ -263,7 +263,7 @@ export class ContentAutomationService {
         propertyId: property?.id ?? null,
         scheduledAt,
         platforms,
-        autoApprove: false,
+        autoApprove: settings.auto_publish_enabled === true,
         automationGenerated: true,
       })
       created.push(post)
