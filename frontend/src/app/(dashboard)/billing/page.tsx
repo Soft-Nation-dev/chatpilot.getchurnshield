@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { useAuth } from '@/context/auth-context'
 import api from '@/lib/api'
@@ -38,9 +38,8 @@ export default function BillingPage() {
   const [loading, setLoading] = useState(true)
   const [checkout, setCheckout] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true)
     try {
       const [planResponse, currentResponse] = await Promise.all([
@@ -55,9 +54,9 @@ export default function BillingPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  useEffect(() => { refresh() }, [])
+  useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
     if (user?.company?.email && !email) setEmail(user.company.email)
   }, [user, email])
@@ -77,7 +76,6 @@ export default function BillingPage() {
 
   const startCheckout = async () => {
     setError('')
-    setNotice('')
     if (!email.trim()) {
       setError('Enter the billing email address for the payment receipt.')
       return
@@ -174,7 +172,6 @@ export default function BillingPage() {
         <p className="mt-3 text-xs leading-relaxed text-slate-500">For 6-month and annual subscriptions, the upfront payment is 60% and 70% respectively; the remaining subscription balance is a separate payment. Setup deposits and setup balances are separate payment stages. The setup balance is due after the 24-hour live setup window stated in the published plan.</p>
         {user?.role !== 'owner' ? <p className="mt-2 text-sm text-amber-700">Only the workspace owner can initiate payments.</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-red-600">{error}</p> : null}
-        {notice ? <p className="mt-3 text-sm text-emerald-700">{notice}</p> : null}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
