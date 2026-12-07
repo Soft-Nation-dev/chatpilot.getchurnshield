@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
 import { PrismaService } from '../../prisma/prisma.service'
@@ -26,6 +26,10 @@ export class LeadsService {
     @InjectQueue(LEADS_OUTREACH_QUEUE) private readonly outreachQueue: Queue,
     private readonly chatLifecycle: ChatLifecycleService,
   ) {}
+
+  private assertColdOutreachEnabled(): void {
+    if (process.env.COLD_OUTREACH_ENABLED !== 'true') throw new ForbiddenException('Cold outreach is disabled')
+  }
 
   private monthStart(): Date {
     const now = new Date()
@@ -107,9 +111,6 @@ export class LeadsService {
       where: { id: leadId, company_id: companyId },
     })
     if (!lead) throw new NotFoundException('lead not found')
-    const messages = lead.contact_id
-      ? await this.contactService.getAllMessages(lead.contact_id)
-      : []
     const contactOperation = lead.contact_id
       ? await this.prisma.contacts.findFirst({
           where: { id: lead.contact_id, company_id: companyId },
@@ -127,6 +128,7 @@ export class LeadsService {
           },
         })
       : null
+    const messages = lead.contact_id && contactOperation ? await this.contactService.getAllMessages(lead.contact_id) : []
     return { lead: { ...lead, contact_operation: contactOperation }, messages }
   }
 
@@ -250,6 +252,7 @@ export class LeadsService {
   }
 
   async enqueueManual(companyId: number, leadId: number, text: string) {
+    this.assertColdOutreachEnabled()
     await this.outreachQueue.add(
       LeadJobKind.MANUAL,
       { companyId, leadId, text },
@@ -259,6 +262,7 @@ export class LeadsService {
   }
 
   async enqueueAiOpen(companyId: number, leadId: number) {
+    this.assertColdOutreachEnabled()
     await this.outreachQueue.add(
       LeadJobKind.AI_OPEN,
       { companyId, leadId },
@@ -296,6 +300,7 @@ export class LeadsService {
     text: string,
     target: { all?: boolean; leadIds?: number[] },
   ) {
+    this.assertColdOutreachEnabled()
     const body = (text || '').trim()
     if (!body) return { started: false, total: 0 }
     const leadsList = await this.resolveLeads(companyId, target)
@@ -313,6 +318,7 @@ export class LeadsService {
     companyId: number,
     target: { all?: boolean; leadIds?: number[] },
   ) {
+    this.assertColdOutreachEnabled()
     let leadsList = await this.resolveLeads(companyId, target)
     if (target.all) leadsList = leadsList.filter(l => l.status === 'qualified')
     for (const lead of leadsList) {
@@ -334,8 +340,8 @@ export class LeadsService {
       data: { is_bot_activated: value },
     })
     if (lead.contact_id) {
-      await this.prisma.contacts.update({
-        where: { id: lead.contact_id },
+      await this.prisma.contacts.updateMany({
+        where: { id: lead.contact_id, company_id: companyId },
         data: {
           is_bot_activated: value,
           ...(value ? { is_replies_activated: true } : {}),
@@ -376,6 +382,7 @@ export class LeadsService {
     leadId: number,
     text: string,
   ): Promise<void> {
+    this.assertColdOutreachEnabled()
     const company = await this.companyService.findById(companyId)
     if (!company) throw new NotFoundException('company not found')
     const lead = await this.prisma.leads.findFirst({
@@ -427,6 +434,7 @@ export class LeadsService {
   }
 
   async processAiOpen(companyId: number, leadId: number): Promise<boolean> {
+    this.assertColdOutreachEnabled()
     const company = await this.companyService.findById(companyId)
     if (!company) throw new NotFoundException('company not found')
     const lead = await this.prisma.leads.findFirst({

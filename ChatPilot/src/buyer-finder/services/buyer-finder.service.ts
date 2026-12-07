@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
@@ -215,6 +216,9 @@ export class BuyerFinderService {
     allocationId: number,
     input: { action: string; script?: string },
   ) {
+    if (process.env.COLD_OUTREACH_ENABLED !== 'true' && ['whatsapp_opened', 'contacted'].includes(input.action)) {
+      throw new ForbiddenException('Cold outreach is disabled')
+    }
     const allocation = await this.prisma.buyer_finder_allocations.findFirst({
       where: { id: allocationId, company_id: companyId },
       include: { candidate: true },
@@ -267,8 +271,8 @@ export class BuyerFinderService {
     }
     if (allocation.lead_id && input.action === 'contacted') {
       operations.push(
-        this.prisma.leads.update({
-          where: { id: allocation.lead_id },
+        this.prisma.leads.updateMany({
+          where: { id: allocation.lead_id, company_id: companyId },
           data: { status: 'contacted', last_contact_at: now },
         }),
       )

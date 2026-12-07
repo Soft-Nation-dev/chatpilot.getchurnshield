@@ -23,6 +23,7 @@ import {
   decryptContactFields,
   decryptContactsInPlace,
 } from 'src/common/crypto/contact-crypto'
+import { trustedMediaUrl, readTrustedMedia } from 'src/common/trusted-media'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -763,8 +764,15 @@ Generate ONLY the system prompt text, no explanations.`,
       size?: number
     },
   ) {
-    if (!/^https:\/\//i.test(input.url)) {
-      throw new UnprocessableEntityException('Media URL must use HTTPS')
+    const parsed = trustedMediaUrl(input.url, companyId, true)
+    if (parsed.search || !input.name || typeof input.name !== 'string' ||
+        typeof input.contentType !== 'string' ||
+        !/^(application\/pdf|image\/(jpeg|png|webp|gif)|video\/(mp4|quicktime|webm))$/.test(input.contentType)) {
+      throw new UnprocessableEntityException('Invalid media registration')
+    }
+    const key = decodeURIComponent(parsed.pathname.slice('/media/'.length))
+    if (input.key !== undefined && input.key !== key) {
+      throw new UnprocessableEntityException('Media key does not match URL')
     }
     const fileType =
       input.contentType === 'application/pdf'
@@ -802,27 +810,8 @@ Generate ONLY the system prompt text, no explanations.`,
       })
       if (!extractedChildren) {
         try {
-          const response = await fetch(input.url, {
-            headers: this.configsService?.chatPilotApiKey
-              ? { 'chatPilot-api-key': this.configsService.chatPilotApiKey }
-              : undefined,
-            signal: AbortSignal.timeout(20_000),
-          })
-          if (response.ok) {
-            const length = Number(response.headers.get('content-length') || 0)
-            if (!length || length <= MAX_PDF_BYTES) {
-              const buffer = Buffer.from(await response.arrayBuffer())
-              if (buffer.length <= MAX_PDF_BYTES) {
-                await this.extractDocumentImages(
-                  companyId,
-                  asset.id,
-                  asset.file_name,
-                  buffer,
-                  'pdf',
-                )
-              }
-            }
-          }
+          const buffer = await readTrustedMedia(input.url, this.configsService?.chatPilotApiKey, MAX_PDF_BYTES, 20_000, companyId)
+          await this.extractDocumentImages(companyId, asset.id, asset.file_name, buffer, 'pdf')
         } catch (error) {
           this.logger.warn(
             `Could not extract R2 PDF images for asset ${asset.id}: ${error?.message}`,
@@ -907,29 +896,7 @@ Generate ONLY the system prompt text, no explanations.`,
     })
     if (renderedPages && !forceRebuild) return renderedPages
 
-    const response = await fetch(document.file_url, {
-      headers: this.configsService?.chatPilotApiKey
-        ? { 'chatPilot-api-key': this.configsService.chatPilotApiKey }
-        : undefined,
-      signal: AbortSignal.timeout(30_000),
-    })
-    if (!response.ok) {
-      throw new ServiceUnavailableException(
-        `Could not download PDF ${document.id} for repair`,
-      )
-    }
-    const length = Number(response.headers.get('content-length') || 0)
-    if (length > MAX_PDF_BYTES) {
-      throw new UnprocessableEntityException(
-        `PDF ${document.id} exceeds the 60 MB indexing limit`,
-      )
-    }
-    const buffer = Buffer.from(await response.arrayBuffer())
-    if (!buffer.length || buffer.length > MAX_PDF_BYTES) {
-      throw new UnprocessableEntityException(
-        `PDF ${document.id} could not be read within the indexing limit`,
-      )
-    }
+    const buffer = await readTrustedMedia(document.file_url, this.configsService?.chatPilotApiKey, MAX_PDF_BYTES, 30_000, document.company_id)
 
     return this.extractDocumentImages(
       document.company_id,

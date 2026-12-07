@@ -60,7 +60,7 @@
 - [x] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
 - [ ] Apply contact-phone redaction consistently. Agent default grant reversed; retain explicit owner permission. Verify all API responses, including legacy leads and message metadata.
 - [ ] Verify private Property Vault documents cannot be fetched anonymously or through a public R2 URL; require explicit publication for marketing assets.
-- [ ] Validate and constrain remote media fetches to prevent SSRF and unsafe redirects.
+- [ ] Validate and constrain remote media fetches: PDF registration/download now requires configured origins and tenant paths; no redirects, bounded streams; WB and other outbound fetch surfaces still require review.
 - [ ] Add regression tests for unauthorized, cross-company and allowed same-company access.
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
@@ -131,7 +131,7 @@
 
 ## Batch 7 — Buyer Finder and legacy Leads (P2)
 
-- [ ] Keep cold/unsolicited outreach disabled.
+- [ ] Keep cold/unsolicited outreach disabled (legacy lead enqueue and worker, Buyer Finder action gates implemented; pending CI and production config verification).
 - [ ] Keep allocations exclusive pending the future Apify/Ampify scraping design.
 - [ ] Review global pool allocation and prevent cross-company duplicate allocation.
 - [ ] Enforce shadow mode, daily limits and do-not-contact/opt-out rules at the backend.
@@ -184,3 +184,4 @@
 | 2026-12-07 | Batch 1 CI checkpoint | PR #1 / `40383a1` | [CI run 47780944522](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/actions/runs/47780944522): all three jobs passed | Validated prior head; not merged |
 | 2026-12-07 | Social account tenant ownership | PR #1 | Five regression tests added; new CI pending | Implemented; do not mark complete until validated |
 | 2026-12-07 | Batch 1 phone-policy reversal and privilege boundaries | PR #1 | Prior head 2adc0f8 CI passed; fresh CI required | Default deny for agents; no blanket database grant; sensitive company operations role-restricted; OAuth owner revalidation and token binding implemented |
+| 2026-12-07 | Tenant media and legacy leads | PR #1 | New CI required | Configured origin and company path checks, bounded PDF fetch, scoped legacy lead history/mutations, default-off cold outreach, chat sender redaction |

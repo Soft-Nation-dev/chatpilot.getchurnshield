@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigsService } from 'src/config/config.service'
+import { readTrustedMedia } from 'src/common/trusted-media'
 import { createSignedMediaUrl } from 'src/common/media-access'
 import { addDays } from 'date-fns'
 import { AiRoutingService } from 'src/ai-routing/ai-routing.service'
@@ -345,7 +346,7 @@ export class MediaIntelligenceService {
       return document.extracted_property_count
     }
 
-    const documentText = await this.extractPdfText(document.file_url)
+    const documentText = await this.extractPdfText(document.file_url, document.company_id)
     const documentImages = await this.prisma.company_assets.findMany({
       where: {
         company_id: document.company_id,
@@ -824,19 +825,9 @@ export class MediaIntelligenceService {
     return null
   }
 
-  private async extractPdfText(url: string): Promise<string | null> {
+  private async extractPdfText(url: string, companyId: number): Promise<string | null> {
     try {
-      const response = await fetch(url, {
-        headers: this.configsService?.chatPilotApiKey
-          ? { 'chatPilot-api-key': this.configsService.chatPilotApiKey }
-          : undefined,
-        signal: AbortSignal.timeout(20_000),
-      })
-      if (!response.ok) return null
-      const length = Number(response.headers.get('content-length') || 0)
-      if (length > 60 * 1024 * 1024) return null
-      const buffer = Buffer.from(await response.arrayBuffer())
-      if (!buffer.length || buffer.length > 60 * 1024 * 1024) return null
+      const buffer = await readTrustedMedia(url, this.configsService?.chatPilotApiKey, 60 * 1024 * 1024, 20_000, companyId)
       const pdfParse = require('pdf-parse') as (
         input: Buffer,
       ) => Promise<{ text?: string }>
