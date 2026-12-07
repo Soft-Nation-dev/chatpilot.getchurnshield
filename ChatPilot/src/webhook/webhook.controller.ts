@@ -1,10 +1,18 @@
-import { Controller, Post, Body, HttpCode, HttpStatus } from '@nestjs/common'
+import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common'
 import { WebhookService } from './webhook.service'
 import { ApiBody, ApiOperation } from '@nestjs/swagger'
 import { WhatsBaileyDto } from './dto/whats-bailey.dto'
 import { WbConnectionUpdateDto } from './dto/wb-connection-update.dto'
 import { WebhookIngressService } from './webhook-ingress.service'
+import { InternalServiceAuthGuard } from 'src/auth/guards/internal-service-auth.guard'
+import { ApiHeader } from '@nestjs/swagger'
 
+@ApiHeader({
+  name: 'chatPilot-api-key',
+  description: 'Shared credential for the WhatsApp gateway',
+  required: true,
+})
+@UseGuards(InternalServiceAuthGuard)
 @Controller('webhook')
 export class WebhookController {
   constructor(

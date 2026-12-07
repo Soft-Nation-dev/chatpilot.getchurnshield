@@ -1,7 +1,14 @@
-import { Controller, Post, Body, Get } from '@nestjs/common'
+import { Controller, Post, Body, UseGuards } from '@nestjs/common'
 import { ReplyService } from './services/reply.service'
-import { ApiBody } from '@nestjs/swagger'
+import { ApiBody, ApiHeader } from '@nestjs/swagger'
+import { AdminSecretGuard } from 'src/admin/admin-secret.guard'
 
+@ApiHeader({
+  name: 'x-admin-secret',
+  description: 'Administrative credential required for maintenance operations',
+  required: true,
+})
+@UseGuards(AdminSecretGuard)
 @Controller('background-tasks')
 export class BackgroundTasksController {
   constructor(private readonly replyService: ReplyService) {}
@@ -19,7 +26,8 @@ export class BackgroundTasksController {
     return { message: 'Task queued successfully!' }
   }
 
-  @Get('remove-stale-jobs')
+  // This operation removes active jobs, so it must never be triggered by GET.
+  @Post('remove-stale-jobs')
   async removeStaleJobs() {
     return await this.replyService.findStuckJobs()
   }

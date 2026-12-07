@@ -541,6 +541,7 @@ export class SessionManager {
             headers: {
               'Content-Type': 'application/json',
               'User-Agent': 'WhatsApp-Bot/1.0',
+              ...this.storageService.getWebhookAuthHeaders(),
             },
             // Prevent axios from throwing on HTTP error status codes
             validateStatus: (status) => status < 500,
@@ -634,6 +635,7 @@ export class SessionManager {
           headers: {
             'Content-Type': 'application/json',
             'User-Agent': 'WhatsApp-Bot/1.0',
+            ...this.storageService.getWebhookAuthHeaders(),
           },
           // Prevent axios from throwing on HTTP error status codes
           validateStatus: (status) => status < 500, // Only retry on 5xx errors
@@ -1115,7 +1117,10 @@ export class SessionManager {
     };
 
     try {
-      await axios.post(webhookUrl, payload, { timeout: 15000 });
+      await axios.post(webhookUrl, payload, {
+        timeout: 15000,
+        headers: this.storageService.getWebhookAuthHeaders(),
+      });
       this.logger.info(
         {
           context: 'notify-connection-status',

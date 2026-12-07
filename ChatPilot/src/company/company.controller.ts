@@ -9,8 +9,6 @@ import {
   Delete,
   Res,
   UnprocessableEntityException,
-  ForbiddenException,
-  Headers,
   Query,
   UseGuards,
   Request,
@@ -34,8 +32,9 @@ import { ContactRedactionService } from 'src/contact/contact-redaction.service'
 import { AUTHOR_TYPE, Contact } from 'src/utils/constants/types'
 import { SendMessageDto } from './dto/send-message.dto'
 import { WhatsAppFormatter } from 'src/utils/services/whatsapp-formatter.helper'
-import { ConfigsService } from 'src/config/config.service'
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard'
+import { AdminSecretGuard } from 'src/admin/admin-secret.guard'
+import { InternalServiceAuthGuard } from 'src/auth/guards/internal-service-auth.guard'
 import {
   CHAT_STATES,
   ChatLifecycleService,
@@ -51,7 +50,6 @@ export class CompanyController {
     private readonly companyService: CompanyService,
     private readonly contactService: ContactService,
     private readonly WaFormattingService: WhatsAppFormatter,
-    private readonly ConfigService: ConfigsService,
     private readonly companyAccess: CompanyAccessService,
     private readonly contactRedaction: ContactRedactionService,
     private readonly chatLifecycle: ChatLifecycleService,
@@ -67,6 +65,7 @@ export class CompanyController {
     type: CreateCompanyDto,
     description: 'The webhook data in JSON format',
   })
+  @UseGuards(AdminSecretGuard)
   @Post()
   createCompany(@Body() createWebhookDto: CreateCompanyDto) {
     return this.companyService.createCompany(createWebhookDto)
@@ -74,7 +73,8 @@ export class CompanyController {
   @ApiOperation({
     summary: 'Sync/Get Connection Status of all WhatsApp connected companies',
   })
-  @Get('sync-connection_status')
+  @UseGuards(AdminSecretGuard)
+  @Post('sync-connection_status')
   async syncWapiSessionStatus() {
     return await this.companyService.syncAllSessionStatus()
   }
@@ -84,18 +84,17 @@ export class CompanyController {
     description: 'API Key for authentication',
     required: true,
   })
+  @UseGuards(InternalServiceAuthGuard)
   @Post(':companyId/contacts/:contactId/send-message')
   async sendMessage(
-    @Headers('chatPilot-api-key') apiKey: string,
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('contactId', ParseIntPipe) contactId: number,
     @Query() data: SendMessageDto,
   ) {
-    if (this.ConfigService.chatPilotApiKey !== apiKey) {
-      throw new UnprocessableEntityException('invalid api key')
-    }
     const contact = await this.contactService.getContactById(contactId)
-    if (!contact) throw new UnprocessableEntityException('contact not found')
+    if (!contact || contact.company_id !== companyId) {
+      throw new UnprocessableEntityException('contact not found')
+    }
     const company = await this.companyService.findById(companyId)
     if (!company) throw new UnprocessableEntityException('company not found')
     const contentParts = this.WaFormattingService.splitMessage(data.message)
@@ -133,16 +132,13 @@ export class CompanyController {
     return messages
   }
 
+  @UseGuards(InternalServiceAuthGuard)
   @Post(':companyId/phone/:number/sendMessageByPhone')
   async sendMessageToPhone(
-    @Headers('chatPilot-api-key') apiKey: string,
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('number', ParseIntPipe) number: number,
     @Query() data: SendMessageDto,
   ) {
-    if (this.ConfigService.chatPilotApiKey !== apiKey) {
-      throw new UnprocessableEntityException('invalid api key')
-    }
     const company = await this.companyService.findById(companyId)
     if (!company) throw new UnprocessableEntityException('company not found')
     const contact = await this.contactService.getOrCreateContact(
@@ -341,7 +337,48 @@ export class CompanyController {
     await this.verifyOwnership(req.user.userId, id)
     const company = await this.companyService.findById(id)
     if (!company) throw new UnprocessableEntityException('company not found')
-    return company
+    const {
+      id: companyId,
+      name,
+      phone,
+      email,
+      monthly_lead_quota,
+      daily_lead_limit,
+      is_bot_activated,
+      whatsapp_connection_status,
+      social_reply_enabled,
+      timezone,
+      locale,
+      business_details,
+      account_status,
+      subscription_plan,
+      subscription_status,
+      subscription_started_at,
+      subscription_expires_at,
+      suspended_at,
+      suspension_reason,
+    } = company as any
+    return {
+      id: companyId,
+      name,
+      phone,
+      email,
+      monthly_lead_quota,
+      daily_lead_limit,
+      is_bot_activated,
+      whatsapp_connection_status,
+      social_reply_enabled,
+      timezone,
+      locale,
+      business_details,
+      account_status,
+      subscription_plan,
+      subscription_status,
+      subscription_started_at,
+      subscription_expires_at,
+      suspended_at,
+      suspension_reason,
+    }
   }
 
   @ApiOperation({
@@ -665,7 +702,14 @@ export class CompanyController {
     @Param('contactId', ParseIntPipe) contactId: number,
   ) {
     await this.verifyOwnership(req.user.userId, id)
-    return this.companyService.getContactMessages(id, contactId)
+    const result = await this.companyService.getContactMessages(id, contactId)
+    return {
+      ...result,
+      contact: this.contactRedaction.redactForUser(
+        result.contact as any,
+        req.user,
+      ),
+    }
   }
 
   @ApiOperation({ summary: 'Send message to contact (JWT auth)' })
@@ -680,7 +724,9 @@ export class CompanyController {
   ) {
     await this.verifyOwnership(req.user.userId, id)
     const contact = await this.contactService.getContactById(contactId)
-    if (!contact) throw new UnprocessableEntityException('contact not found')
+    if (!contact || contact.company_id !== id) {
+      throw new UnprocessableEntityException('contact not found')
+    }
     const company = await this.companyService.findById(id)
     if (!company) throw new UnprocessableEntityException('company not found')
 
