@@ -647,6 +647,8 @@ export class AdminService {
         where: { id: { in: documents.map(item => item.id) } },
         data: {
           property_extracted_at: null,
+          property_extraction_status: 'pending',
+          property_extraction_error: null,
           extracted_property_count: 0,
         },
       })
