@@ -14,6 +14,7 @@ import {
   PaymentType,
   PlanCode,
   getPaymentQuote,
+  invoiceStageAmount,
 } from './plans'
 
 @Injectable()
@@ -48,7 +49,7 @@ export class BillingService {
   }
 
   async current(companyId: number) {
-    const [company, transactions] = await Promise.all([
+    const [company, transactions, invoice] = await Promise.all([
       this.prisma.companies.findUnique({
         where: { id: companyId },
         select: {
@@ -68,6 +69,7 @@ export class BillingService {
           id: true,
           provider: true,
           reference: true,
+          invoice_id: true,
           payment_type: true,
           plan_code: true,
           billing_cycle: true,
@@ -79,9 +81,13 @@ export class BillingService {
           created_at: true,
         },
       }),
+      this.prisma.billing_invoices.findFirst({ where: { company_id: companyId }, orderBy: { id: 'desc' } }),
     ])
     if (!company) throw new NotFoundException('Company not found')
-    return { subscription: company, transactions }
+    const prior = invoice && await this.prisma.billing_invoices.findFirst({
+      where: { company_id: companyId, id: { lt: invoice.id } }, select: { id: true },
+    })
+    return { subscription: company, transactions, invoice: invoice && { ...invoice, setup_eligible: !prior } }
   }
 
   async createCheckout(input: {
@@ -112,78 +118,91 @@ export class BillingService {
     })
     if (!company) throw new NotFoundException('Company not found')
 
-    if (input.paymentType === 'subscription_balance') {
-      if (input.cycle === 'monthly') throw new BadRequestException('Monthly subscriptions have no deferred balance')
-      const upfront = await this.prisma.billing_transactions.findFirst({
-        where: {
-          company_id: input.companyId,
-          plan_code: input.plan,
-          billing_cycle: input.cycle,
-          payment_type: 'subscription_upfront',
-          status: 'paid',
-        },
-        select: { id: true },
-      })
-      if (!upfront) throw new BadRequestException('Pay the subscription upfront amount first')
+    if (!(input.provider === 'paystack' ? process.env.PAYSTACK_SECRET_KEY : process.env.FLUTTERWAVE_SECRET_KEY)) {
+      throw new ServiceUnavailableException('Payment provider is not configured')
     }
-    if (input.paymentType === 'setup_balance') {
-      const deposit = await this.prisma.billing_transactions.findFirst({
-        where: {
-          company_id: input.companyId,
-          plan_code: input.plan,
-          payment_type: 'setup_deposit',
-          billing_cycle: input.cycle,
-          status: 'paid',
-        },
-        select: { id: true },
-      })
-      if (!deposit) throw new BadRequestException('Pay the setup deposit before the setup balance')
+    const isSetup = input.paymentType === 'setup_deposit' || input.paymentType === 'setup_balance'
+    if (isSetup && input.cycle !== 'monthly') {
+      throw new BadRequestException('Setup installments apply to the first monthly invoice')
     }
-
-    const quote = getPaymentQuote(input.plan, input.cycle, input.paymentType)
+    const plan = BILLING_PLANS[input.plan]
+    const schedule = getPaymentQuote(input.plan, input.cycle, 'subscription_upfront')
     const reference = `gcs_${randomUUID().replace(/-/g, '')}`
-    const transaction = await this.prisma.billing_transactions.create({
-      data: {
-        company_id: input.companyId,
-        provider: input.provider,
-        reference,
-        payment_type: input.paymentType,
-        plan_code: input.plan,
-        billing_cycle: input.cycle,
-        amount_ngn: quote.amountNgn,
-        currency: 'NGN',
-        status: 'pending',
-        metadata: {
-          totalNgn: quote.totalNgn,
-          remainingNgn: quote.remainingNgn,
-          durationMonths: quote.durationMonths,
-        },
-      },
+    const { transaction, invoice, existing } = await this.prisma.$transaction(async tx => {
+      // Serialize checkout reservations for this workspace across providers and stages.
+      await tx.$queryRaw`SELECT id FROM companies WHERE id = ${input.companyId} FOR UPDATE`
+      const legacy = await tx.billing_transactions.findFirst({
+        where: { company_id: input.companyId, invoice_id: null, OR: [
+          { status: 'pending' },
+          { status: 'paid', payment_type: { in: ['setup_deposit', 'setup_balance'] } },
+          { status: 'paid', payment_type: 'subscription_upfront', billing_cycle: { not: 'monthly' } },
+        ] },
+        select: { id: true },
+      })
+      if (legacy) throw new BadRequestException('Earlier payments require invoice reconciliation before checkout')
+      let invoice = await tx.billing_invoices.findFirst({
+        where: { company_id: input.companyId }, orderBy: { id: 'desc' },
+      })
+      if (invoice?.settled_at) {
+        const subscription = await tx.companies.findUnique({
+          where: { id: input.companyId }, select: { subscription_expires_at: true },
+        })
+        if (subscription?.subscription_expires_at && subscription.subscription_expires_at > new Date()) {
+          throw new BadRequestException('Your invoice is fully paid for the current billing period')
+        }
+      }
+      if (!invoice || invoice.settled_at) {
+        invoice = await tx.billing_invoices.create({ data: {
+          company_id: input.companyId, plan_code: input.plan, billing_cycle: input.cycle,
+          total_ngn: schedule.totalNgn, upfront_ngn: schedule.amountNgn,
+        } })
+      }
+      if (invoice.plan_code !== input.plan || invoice.billing_cycle !== input.cycle) {
+        throw new BadRequestException('Complete the existing invoice before changing plan or billing period')
+      }
+      const pending = await tx.billing_transactions.findFirst({
+        where: { invoice_id: invoice.id, status: 'pending' },
+      })
+      if (pending) {
+        if (pending.provider === input.provider && pending.payment_type === input.paymentType && pending.checkout_url) {
+          return { transaction: pending, invoice, existing: true }
+        }
+        throw new BadRequestException('A payment is pending on this invoice. Check the recent transactions before starting another.')
+      }
+      const hasEarlierInvoice = isSetup && await tx.billing_invoices.findFirst({
+        where: { company_id: input.companyId, id: { lt: invoice.id } }, select: { id: true },
+      })
+      const earlierSubscription = isSetup && await tx.billing_transactions.findFirst({
+        where: { company_id: input.companyId, invoice_id: null, status: 'paid' }, select: { id: true },
+      })
+      const amount = invoiceStageAmount(input.paymentType, invoice, plan, !hasEarlierInvoice && !earlierSubscription)
+      if (amount <= 0) throw new BadRequestException('There is no amount due for that stage on this invoice')
+      const transaction = await tx.billing_transactions.create({ data: {
+        company_id: input.companyId, invoice_id: invoice.id, provider: input.provider, reference,
+        payment_type: input.paymentType, plan_code: input.plan, billing_cycle: input.cycle,
+        amount_ngn: amount, currency: 'NGN', status: 'pending',
+      } })
+      return { transaction, invoice, existing: false }
     })
+    const payment = {
+      invoiceId: invoice.id, reference: transaction.reference, provider: input.provider,
+      amountNgn: transaction.amount_ngn, currency: 'NGN', paymentType: input.paymentType,
+      totalNgn: invoice.total_ngn, remainingNgn: invoice.total_ngn - invoice.paid_ngn - transaction.amount_ngn,
+    }
+    if (existing) return { ...payment, checkoutUrl: transaction.checkout_url }
 
     try {
       const checkout = input.provider === 'paystack'
-        ? await this.initializePaystack(transaction.id, reference, quote.amountNgn, input.email, company.name)
-        : await this.initializeFlutterwave(transaction.id, reference, quote.amountNgn, input.email, input.name || company.name)
+        ? await this.initializePaystack(transaction.id, reference, transaction.amount_ngn, input.email, company.name)
+        : await this.initializeFlutterwave(transaction.id, reference, transaction.amount_ngn, input.email, input.name || company.name)
       await this.prisma.billing_transactions.update({
         where: { id: transaction.id },
         data: { checkout_url: checkout.url },
       })
-      return {
-        reference,
-        provider: input.provider,
-        amountNgn: quote.amountNgn,
-        currency: 'NGN',
-        checkoutUrl: checkout.url,
-        paymentType: input.paymentType,
-        totalNgn: quote.totalNgn,
-        remainingNgn: quote.remainingNgn,
-      }
+      return { ...payment, checkoutUrl: checkout.url }
     } catch (error) {
-      await this.prisma.billing_transactions.update({
-        where: { id: transaction.id },
-        data: { status: 'failed', metadata: { ...(transaction.metadata as object || {}), initializationFailed: true } },
-      })
+      // A provider may have created a payable link even if its response was lost.
+      // Keep the reservation pending until the provider outcome is reconciled.
       if (error instanceof BadRequestException) throw error
       throw new ServiceUnavailableException('Payment checkout could not be initialized')
     }
@@ -261,6 +280,35 @@ export class BillingService {
       if (transaction.status === 'paid') return { received: true, alreadyProcessed: true }
       if (transaction.status !== 'pending') throw new BadRequestException('Payment is not pending')
 
+      if (transaction.invoice_id) {
+        const updated = await tx.billing_transactions.updateMany({
+          where: { id: transaction.id, status: 'pending' },
+          data: { status: 'paid', provider_transaction_id: providerTransactionId, paid_at: new Date() },
+        })
+        if (updated.count !== 1) return { received: true, alreadyProcessed: true }
+        const invoice = await tx.billing_invoices.update({
+          where: { id: transaction.invoice_id },
+          data: { paid_ngn: { increment: transaction.amount_ngn } },
+        })
+        if (invoice.company_id !== transaction.company_id || invoice.settled_at) {
+          throw new BadRequestException('Payment requires invoice reconciliation')
+        }
+        if (invoice.paid_ngn === invoice.total_ngn) {
+          const now = new Date()
+          await tx.billing_invoices.update({ where: { id: invoice.id }, data: { settled_at: now } })
+          await tx.companies.update({
+            where: { id: invoice.company_id },
+            data: {
+              subscription_plan: invoice.plan_code, subscription_cycle: invoice.billing_cycle,
+              subscription_status: 'active', subscription_started_at: now,
+              subscription_expires_at: this.addMonths(now, invoice.billing_cycle === 'monthly' ? 1 : invoice.billing_cycle === 'six_months' ? 6 : 12),
+            },
+          })
+        }
+        return { received: true, paid: true, reference: transaction.reference }
+      }
+
+      // Settle pre-migration provider references using their original terms.
       if (transaction.payment_type === 'subscription_balance') {
         const upfront = await tx.billing_transactions.findFirst({
           where: {

@@ -32,7 +32,9 @@ Inspected the public `Soft-Nation-dev/Getchurnshield` site and private `Soft-Nat
 
 ## Important interpretation / release gate
 
-On 7 December 2026 the owner confirmed that both the setup deposit and setup balance are additional to the subscription price. The quote calculation already follows this rule and the checkout page discloses it. No provider credentials are configured or verified in this change; do not run live payments until Paystack/Flutterwave sandbox tests, callback URL, webhook URLs and merchant account ownership are confirmed.
+The owner confirmed on 7 December 2026 that the setup deposit and setup balance are installments on the same first monthly invoice for every plan. Solo Realtor credits NGN 10,000 + NGN 50,000 against NGN 60,000. Agency / Team credits NGN 20,000 + NGN 100,000 against NGN 120,000. Enterprise credits NGN 50,000 + NGN 200,000 against NGN 250,000. Paying both leaves zero due and activates the month. Six-month and annual plans retain their existing upfront/balance schedule.
+
+Checkout reserves one pending payment per invoice under a workspace row lock. Verified callbacks credit an invoice once in the same transaction as ledger settlement and subscription activation. Owners see total, paid and balance. An ambiguous provider initialization leaves the payment pending for reconciliation. Before rollout, reconcile legacy references without a provable invoice assignment; never guess which term a payment belongs to. No provider credentials are configured or verified in this change; do not run live payments until Paystack/Flutterwave sandbox tests, callback URL, webhook URLs and merchant account ownership are confirmed.
 
 ## Still open
 

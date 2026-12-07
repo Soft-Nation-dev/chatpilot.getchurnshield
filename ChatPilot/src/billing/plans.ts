@@ -95,15 +95,14 @@ export function getPaymentQuote(
       : plan.annualTotalNgn
 
   let amountNgn: number
-  let totalNgn = total
+  const totalNgn = total
   let remainingNgn = 0
   if (paymentType === 'setup_deposit') {
-    totalNgn = plan.setupDepositNgn + plan.setupBalanceNgn
     amountNgn = plan.setupDepositNgn
-    remainingNgn = plan.setupBalanceNgn
+    remainingNgn = total - amountNgn
   } else if (paymentType === 'setup_balance') {
-    totalNgn = plan.setupDepositNgn + plan.setupBalanceNgn
     amountNgn = plan.setupBalanceNgn
+    remainingNgn = total - plan.setupDepositNgn - amountNgn
   } else if (paymentType === 'subscription_upfront') {
     const percentage = cycle === 'monthly' ? 100 : cycle === 'six_months' ? 60 : 70
     amountNgn = Math.round(total * percentage / 100)
@@ -120,5 +119,25 @@ export function getPaymentQuote(
     remainingNgn,
     durationMonths: cycle === 'monthly' ? 1 : cycle === 'six_months' ? 6 : 12,
     currency: 'NGN' as const,
+  }
+}
+
+export function invoiceStageAmount(
+  stage: PaymentType,
+  invoice: { total_ngn: number; upfront_ngn: number; paid_ngn: number },
+  plan: typeof BILLING_PLANS[PlanCode],
+  setupEligible: boolean,
+): number {
+  const { total_ngn: total, upfront_ngn: upfront, paid_ngn: paid } = invoice
+  if (paid >= total) return 0
+  switch (stage) {
+    case 'setup_deposit':
+      return setupEligible && paid === 0 ? plan.setupDepositNgn : 0
+    case 'setup_balance':
+      return setupEligible && paid === plan.setupDepositNgn ? plan.setupBalanceNgn : 0
+    case 'subscription_upfront':
+      return Math.max(0, upfront - paid)
+    case 'subscription_balance':
+      return paid >= upfront ? total - paid : 0
   }
 }

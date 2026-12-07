@@ -17,8 +17,15 @@ describe('BillingService checkout security', () => {
     process.env.PAYSTACK_SECRET_KEY = 'test-secret'
     const prisma = {
       companies: { findUnique: jest.fn().mockResolvedValue({ id: 7, name: 'Acme Realty', email: null }) },
+      $queryRaw: jest.fn(),
+      $transaction: jest.fn(async callback => callback(prisma)),
+      billing_invoices: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }) => ({ id: 12, paid_ngn: 0, ...data })),
+      },
       billing_transactions: {
-        create: jest.fn().mockResolvedValue({ id: 44, metadata: {} }),
+        create: jest.fn().mockImplementation(async ({ data }) => ({ id: 44, ...data })),
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({}),
       },
     }
@@ -106,6 +113,45 @@ describe('BillingService checkout security', () => {
         subscription_status: 'active',
       }),
     }))
+  })
+
+  it.each([
+    ['solo_realtor', 10000, 50000],
+    ['agency_team', 20000, 100000],
+    ['enterprise', 50000, 200000],
+  ] as const)('settles %s setup installments on one monthly invoice exactly once', async (plan, deposit, balance) => {
+    const invoice = { id: 17, company_id: 7, plan_code: plan, billing_cycle: 'monthly',
+      paid_ngn: 0, total_ngn: deposit + balance, settled_at: null as Date | null }
+    const payments = [deposit, balance].map((amount, i) => ({
+      id: i + 1, invoice_id: 17, company_id: 7, reference: 'test-' + i,
+      amount_ngn: amount, status: 'pending',
+    }))
+    const tx = {
+      billing_transactions: {
+        findUnique: jest.fn(async ({ where }) => payments[where.id - 1]),
+        updateMany: jest.fn(async ({ where }) => {
+          const item = payments[where.id - 1]
+          if (item.status !== 'pending') return { count: 0 }
+          item.status = 'paid'
+          return { count: 1 }
+        }),
+      },
+      billing_invoices: { update: jest.fn(async ({ data }) => {
+        if (data.paid_ngn) invoice.paid_ngn += data.paid_ngn.increment
+        if (data.settled_at) invoice.settled_at = data.settled_at
+        return invoice
+      }) },
+      companies: { update: jest.fn() },
+    }
+    const service = new BillingService({ $transaction: async cb => cb(tx) } as any)
+    await (service as any).markPaid(1, 'p1')
+    expect(invoice.total_ngn - invoice.paid_ngn).toBe(balance)
+    expect(tx.companies.update).not.toHaveBeenCalled()
+    await (service as any).markPaid(2, 'p2')
+    await (service as any).markPaid(2, 'p2')
+    expect(invoice.total_ngn - invoice.paid_ngn).toBe(0)
+    expect(invoice.settled_at).toBeInstanceOf(Date)
+    expect(tx.companies.update).toHaveBeenCalledTimes(1)
   })
 
   it('rejects a verified Flutterwave amount even one kobo below the invoice', async () => {

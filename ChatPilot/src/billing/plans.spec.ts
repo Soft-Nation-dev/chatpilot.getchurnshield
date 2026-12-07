@@ -1,4 +1,4 @@
-import { getPaymentQuote, BILLING_PLANS } from './plans'
+import { getPaymentQuote, BILLING_PLANS, invoiceStageAmount } from './plans'
 
 describe('real-estate subscription catalogue', () => {
   it('matches the published monthly, six-month and annual prices', () => {
@@ -23,6 +23,16 @@ describe('real-estate subscription catalogue', () => {
     expect(getPaymentQuote('enterprise', 'six_months', 'subscription_balance')).toMatchObject({
       amountNgn: 480_000, totalNgn: 1_200_000,
     })
+  })
+
+  it.each(Object.values(BILLING_PLANS))('credits both installments to the $name monthly invoice', plan => {
+    const invoice = { total_ngn: plan.monthlyPriceNgn, upfront_ngn: plan.monthlyPriceNgn, paid_ngn: 0 }
+    expect(invoiceStageAmount('setup_balance', invoice, plan, true)).toBe(0)
+    invoice.paid_ngn += invoiceStageAmount('setup_deposit', invoice, plan, true)
+    expect(invoiceStageAmount('subscription_upfront', invoice, plan, true)).toBe(plan.setupBalanceNgn)
+    invoice.paid_ngn += invoiceStageAmount('setup_balance', invoice, plan, true)
+    expect(invoice.paid_ngn).toBe(invoice.total_ngn)
+    expect(invoiceStageAmount('subscription_upfront', invoice, plan, true)).toBe(0)
   })
 
   it('matches the setup deposits and deferred setup balances on the flyer', () => {

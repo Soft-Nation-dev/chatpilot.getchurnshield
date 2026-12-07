@@ -29,6 +29,7 @@ export default function BillingPage() {
   const { user } = useAuth()
   const [plans, setPlans] = useState<Plan[]>([])
   const [subscription, setSubscription] = useState<any>(null)
+  const [invoice, setInvoice] = useState<any>(null)
   const [transactions, setTransactions] = useState<any[]>([])
   const [plan, setPlan] = useState<Plan['code']>('agency_team')
   const [cycle, setCycle] = useState<BillingCycle>('monthly')
@@ -48,6 +49,12 @@ export default function BillingPage() {
       ])
       setPlans(planResponse.data || [])
       setSubscription(currentResponse.data?.subscription || null)
+      const currentInvoice = currentResponse.data?.invoice
+      setInvoice(currentInvoice || null)
+      if (currentInvoice) {
+        setPlan(currentInvoice.plan_code)
+        setCycle(currentInvoice.billing_cycle)
+      }
       setTransactions(currentResponse.data?.transactions || [])
     } catch {
       setError('Billing information could not be loaded. Please refresh or contact support.')
@@ -64,15 +71,23 @@ export default function BillingPage() {
   const selected = plans.find(item => item.code === plan)
   const amount = useMemo(() => {
     if (!selected) return 0
-    if (paymentType === 'setup_deposit') return selected.setupDepositNgn
-    if (paymentType === 'setup_balance') return selected.setupBalanceNgn
-    const total = cycle === 'monthly' ? selected.monthlyPriceNgn
-      : cycle === 'six_months' ? selected.sixMonthTotalNgn : selected.annualTotalNgn
-    if (paymentType === 'subscription_balance') {
-      return cycle === 'monthly' ? 0 : total - Math.round(total * (cycle === 'six_months' ? 0.6 : 0.7))
+    const currentTermPaid = invoice?.settled_at && subscription?.subscription_expires_at &&
+      new Date(subscription.subscription_expires_at) > new Date()
+    if (currentTermPaid) return 0
+    const open = invoice && !invoice.settled_at ? invoice : null
+    if (open && (open.plan_code !== plan || open.billing_cycle !== cycle)) return 0
+    const total = open?.total_ngn ?? (cycle === 'monthly' ? selected.monthlyPriceNgn
+      : cycle === 'six_months' ? selected.sixMonthTotalNgn : selected.annualTotalNgn)
+    const paid = open?.paid_ngn ?? 0
+    const upfront = open?.upfront_ngn ?? Math.round(total * (cycle === 'monthly' ? 1 : cycle === 'six_months' ? 0.6 : 0.7))
+    if (paymentType === 'setup_deposit' || paymentType === 'setup_balance') {
+      if (cycle !== 'monthly' || invoice?.settled_at || (open && !open.setup_eligible)) return 0
+      return paymentType === 'setup_deposit' ? (paid === 0 ? selected.setupDepositNgn : 0)
+        : (paid === selected.setupDepositNgn ? selected.setupBalanceNgn : 0)
     }
-    return cycle === 'monthly' ? total : Math.round(total * (cycle === 'six_months' ? 0.6 : 0.7))
-  }, [selected, cycle, paymentType])
+    return paymentType === 'subscription_balance'
+      ? (paid >= upfront ? total - paid : 0) : Math.max(0, upfront - paid)
+  }, [selected, cycle, paymentType, invoice, plan, subscription])
 
   const startCheckout = async () => {
     setError('')
@@ -119,6 +134,9 @@ export default function BillingPage() {
             <div className="rounded-xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Expires</span><p className="mt-1 font-semibold">{subscription?.subscription_expires_at ? new Date(subscription.subscription_expires_at).toLocaleDateString() : 'Not activated'}</p></div>
           </div>
         )}
+        {invoice && <p className="mt-4 text-sm text-slate-700">
+          Invoice #{invoice.id} · Total {money(invoice.total_ngn)} · Paid {money(invoice.paid_ngn)} · Balance {money(invoice.total_ngn - invoice.paid_ngn)}
+        </p>}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-3">
@@ -150,8 +168,8 @@ export default function BillingPage() {
             <select className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" value={paymentType} onChange={e => setPaymentType(e.target.value as PaymentType)}>
               <option value="subscription_upfront">Subscription upfront</option>
               <option value="subscription_balance" disabled={cycle === 'monthly'}>Subscription remaining balance</option>
-              <option value="setup_deposit">Setup deposit</option>
-              <option value="setup_balance">Setup balance (after setup)</option>
+              <option value="setup_deposit" disabled={cycle !== 'monthly'}>Setup deposit</option>
+              <option value="setup_balance" disabled={cycle !== 'monthly'}>Setup balance (after setup)</option>
             </select>
           </div>
           <div className="space-y-2">
@@ -169,7 +187,7 @@ export default function BillingPage() {
           <div><p className="text-xs text-slate-500">Amount to pay now</p><p className="text-2xl font-bold text-slate-900">{money(amount)}</p></div>
           <Button onClick={startCheckout} disabled={checkout || loading || amount <= 0 || user?.role !== 'owner'}>{checkout ? 'Opening checkout…' : 'Continue to secure payment'}</Button>
         </div>
-        <p className="mt-3 text-xs leading-relaxed text-slate-500">For 6-month and annual subscriptions, the upfront payment is 60% and 70% respectively; the remaining subscription balance is a separate payment. The setup deposit and setup balance are both additional to the subscription price. The setup balance is due after the 24-hour live setup window stated in the published plan.</p>
+        <p className="mt-3 text-xs leading-relaxed text-slate-500">For 6-month and annual subscriptions, the upfront payment is 60% and 70% respectively; the remaining subscription balance is a separate payment. On every plan, the setup deposit and setup balance count toward the same first monthly invoice. Paying both settles that month in full. The setup balance is due after the 24-hour live setup window stated in the published plan.</p>
         {user?.role !== 'owner' ? <p className="mt-2 text-sm text-amber-700">Only the workspace owner can initiate payments.</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-red-600">{error}</p> : null}
       </section>
