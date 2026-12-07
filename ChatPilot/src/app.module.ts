@@ -27,6 +27,7 @@ import { LearningModule } from './learning/learning.module'
 import { AiRoutingModule } from './ai-routing/ai-routing.module'
 import { NotificationsModule } from './notifications/notifications.module'
 import { BuyerFinderModule } from './buyer-finder/buyer-finder.module'
+import { BillingModule } from './billing/billing.module'
 import { AdminSecretGuard } from './admin/admin-secret.guard'
 
 @Module({
@@ -74,6 +75,7 @@ import { AdminSecretGuard } from './admin/admin-secret.guard'
     ContentModule,
     LearningModule,
     BuyerFinderModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [
