@@ -244,8 +244,6 @@ describe('MediaIntelligenceService document extraction', () => {
     const selected = (service as any).imagesForExtractedProperty(
       { title: 'Second Duplex', image_indices: [2] },
       children,
-      2,
-      1,
     )
 
     expect(selected).toEqual(['https://chatpilot.trygetchurnshield.com/media/companies/6/two.jpg'])
