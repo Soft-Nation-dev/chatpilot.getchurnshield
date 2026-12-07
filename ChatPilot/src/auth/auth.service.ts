@@ -542,13 +542,32 @@ export class AuthService {
     role: string
     token_version: number
   }) {
-    const tokens = this.generateTokens(user)
-    await this.prisma.users.update({
-      where: { id: user.id },
-      data: { refresh_token_hash: this.refreshTokenDigest(tokens.refresh_token) },
-      select: { id: true },
+    // A fresh login starts a new single-device refresh-token family. Increment
+    // the token version first so an older device's token is rejected as stale,
+    // rather than being mistaken for a replay of the new session.
+    return this.prisma.$transaction(async tx => {
+      const current = await tx.users.update({
+        where: { id: user.id },
+        data: {
+          token_version: { increment: 1 },
+          refresh_token_hash: null,
+        },
+        select: {
+          id: true,
+          phone: true,
+          company_id: true,
+          role: true,
+          token_version: true,
+        },
+      })
+      const tokens = this.generateTokens(current)
+      await tx.users.update({
+        where: { id: user.id },
+        data: { refresh_token_hash: this.refreshTokenDigest(tokens.refresh_token) },
+        select: { id: true },
+      })
+      return tokens
     })
-    return tokens
   }
 
   private refreshTokenDigest(token: string): string {
