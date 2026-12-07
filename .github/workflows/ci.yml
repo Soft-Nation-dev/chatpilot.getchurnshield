@@ -69,10 +69,46 @@ jobs:
 
   infrastructure:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: restore_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v6
       - name: Validate deployment scripts
-        run: bash -n scripts/deploy-vps.sh scripts/github-vps-gate.sh scripts/install-github-vps-gate.sh scripts/backup-postgres.sh scripts/backup-redis.sh scripts/restore-postgres-staging.sh
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+      - name: Rehearse encrypted backup and restore on disposable PostgreSQL
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: restore_ci
+          DATABASE_URL: postgresql://localhost/backup_source
+          RESTORE_DATABASE_URL: postgresql://localhost/restore_target
+          RESTORE_TARGET_ENV: staging
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y age postgresql-client
+          export BACKUP_DIR="$RUNNER_TEMP/backups" BACKUP_AGE_IDENTITY="$RUNNER_TEMP/restore-ci.key"
+          age-keygen -o "$BACKUP_AGE_IDENTITY"
+          export BACKUP_AGE_RECIPIENT="$(age-keygen -y "$BACKUP_AGE_IDENTITY")"
+          createdb backup_source
+          createdb restore_target
+          psql -Xv ON_ERROR_STOP=1 "$DATABASE_URL" -c "CREATE TABLE restore_probe AS SELECT 42 AS value"
+          bash scripts/backup-postgres.sh
+          files=("$BACKUP_DIR"/*.dump.age)
+          export BACKUP_FILE="${files[0]}"
+          bash scripts/restore-postgres-staging.sh
+          test "$(psql -XAt "$RESTORE_DATABASE_URL" -c 'SELECT value FROM restore_probe')" = 42
+          psql -Xv ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c 'ALTER TABLE restore_probe RENAME TO unrelated'
+          if bash scripts/restore-postgres-staging.sh; then exit 1; fi
+          test "$(psql -XAt "$RESTORE_DATABASE_URL" -c 'SELECT value FROM unrelated')" = 42
       - name: Validate Hostinger Compose configuration
         shell: bash
         run: |

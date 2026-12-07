@@ -98,3 +98,7 @@ Continue on `cloud-work`. Close the CI validation checkpoint first. Then add non
 Added encrypted PostgreSQL and Redis backup scripts plus a guarded PostgreSQL restore script that only accepts `RESTORE_TARGET_ENV=staging` and does not drop existing objects. Backup payloads are encrypted with `age`, checksummed, and written with restrictive permissions. Added `docs/BACKUP_RESTORE.md` with the procedure and an owner-review retention proposal. CI syntax validation includes these scripts.
 
 Not complete: no staging environment is provisioned, no backup script has been run against production, no restore rehearsal has occurred, R2 backup/versioning is not automated, and monitoring/retention schedules are not activated. Keep this group open until non-production restore evidence and owner-approved policy exist.
+
+### Isolated restore rehearsal
+
+CI now provisions disposable PostgreSQL databases, encrypts a synthetic backup, restores and checks the stored value, and verifies refusal on a target with an unrelated table. Restore now checks for application schema objects and runs pg_restore in one transaction. An environment-specific rehearsal with staging credentials, workloads and operator recovery checks is still required.

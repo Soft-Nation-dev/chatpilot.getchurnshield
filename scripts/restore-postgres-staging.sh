@@ -15,6 +15,7 @@ if [[ ! -f "$BACKUP_FILE" || ! -s "$BACKUP_FILE" || ! -f "$BACKUP_FILE.sha256" ]
 fi
 command -v age >/dev/null
 command -v pg_restore >/dev/null
+command -v psql >/dev/null
 (
   cd "$(dirname "$BACKUP_FILE")"
   sha256sum --check "$(basename "$BACKUP_FILE").sha256"
@@ -23,7 +24,21 @@ work="$(mktemp)"
 trap 'rm -f "$work"' EXIT
 age --decrypt --identity "$BACKUP_AGE_IDENTITY" --output "$work" "$BACKUP_FILE"
 pg_restore --list "$work" >/dev/null
-# Restore only into a separately provisioned, empty staging database. No
-# --clean or --if-exists flags are used; existing objects are never dropped.
-pg_restore --dbname="$RESTORE_DATABASE_URL" --no-owner --no-acl --exit-on-error "$work"
+# Refuse application objects even when their names do not collide with the dump.
+occupied="$(psql -XAt --set=ON_ERROR_STOP=1 --dbname="$RESTORE_DATABASE_URL" <<'SQL'
+SELECT EXISTS (
+  SELECT 1 FROM pg_namespace n
+  WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+    AND (n.nspname <> 'public' OR EXISTS (
+      SELECT 1 FROM pg_depend d
+      WHERE d.refclassid = 'pg_namespace'::regclass AND d.refobjid = n.oid
+    ))
+);
+SQL
+)"
+if [[ "$occupied" != f ]]; then
+  printf 'Refusing restore into a nonempty staging database.\n' >&2
+  exit 1
+fi
+pg_restore --dbname="$RESTORE_DATABASE_URL" --no-owner --no-acl --single-transaction --exit-on-error "$work"
 printf 'Staging restore completed. Run application smoke tests before accepting it.\n'
