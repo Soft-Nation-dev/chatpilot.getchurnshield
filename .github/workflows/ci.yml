@@ -158,3 +158,15 @@ jobs:
         working-directory: ${{ matrix.directory }}
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
+      - name: Prepare dependency updates for review on cloud-work
+        if: github.head_ref == 'cloud-work'
+        working-directory: ${{ matrix.directory }}
+        shell: bash
+        run: |
+          if [[ "$PWD" == */WB ]]; then
+            npm install --save-exact --package-lock-only --ignore-scripts @whiskeysockets/baileys@7.1.1
+          fi
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=critical || true
+          git diff --binary -- package.json package-lock.json > "$RUNNER_TEMP/dependency.patch"
+          sha256sum "$RUNNER_TEMP/dependency.patch"
+          gzip -c "$RUNNER_TEMP/dependency.patch" | base64 -w 3000 | sed 's/^/LOCKPATCH /'
