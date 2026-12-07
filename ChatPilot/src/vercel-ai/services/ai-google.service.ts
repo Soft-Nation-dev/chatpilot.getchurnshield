@@ -25,6 +25,7 @@ export class AiGoogleService {
     contact: Contact,
     chatHistory: AiChatMessage[],
     conversationStateContext: string = '',
+    inboundMessageId?: number,
   ): Promise<{
     text: string
     usage: LanguageModelUsage
@@ -87,6 +88,7 @@ export class AiGoogleService {
         routingKey: `contact:${contact.id}`,
         system: systemPrompt,
         tools: assistant.tools,
+        inboundMessageId,
         temperature: Math.min(
           0.45,
           Math.max(0.25, assistant.temperature ?? 0.3),

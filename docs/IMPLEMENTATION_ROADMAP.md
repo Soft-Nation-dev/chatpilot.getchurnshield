@@ -264,3 +264,7 @@ Maintain the individual group records under `docs/implementation/` as work progr
 The integrated build at `844177f` passed all seven jobs in [run 47844061717](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/actions/runs/47844061717). Its API suite passed 208 tests, including invoice settlement on PostgreSQL for all three plans. Production dependency audits were advisory-only: API 38 high / 3 critical, WB 20 high / 2 critical, frontend 17 high / 3 critical. These findings require dependency remediation and revalidation before release.
 
 | 2026-12-07 | Groups 1, 2 and 10 runtime dependencies and authentication | cloud-work | CI pending | Upgrade gateway Baileys to 7.1.1, update locked packages, block critical production audit findings, and exercise concurrent invitation acceptance on PostgreSQL. Test the gateway upgrade with a controlled staging session before release. |
+
+Run [47912740345](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/actions/runs/47912740345) reported zero critical production dependency findings in each application. API has 21 high and 35 moderate, WB has 5 high, and frontend has 4 moderate. High findings in framework and Prisma dependency chains remain release review items.
+
+| 2026-12-07 | Group 6 durable AI action receipts | cloud-work | CI pending | Reserve booking, cancellation and media actions by inbound message and canonical tool call across worker retries. Store completed results encrypted. Ambiguous outcomes require reconciliation. |

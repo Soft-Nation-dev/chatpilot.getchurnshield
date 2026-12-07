@@ -122,6 +122,9 @@ export class ReplyProcessor extends WorkerHost {
               combinedMessages,
               contact?.companies?.id as number,
               false, // isUnauthorized
+              contact.messages.reduce<number | undefined>((latest, message) =>
+                message.author_type === AUTHOR_TYPE.HUMAN && message.id > (latest ?? 0)
+                  ? message.id : latest, undefined),
             )
         } catch (error) {
           this.logger.error(

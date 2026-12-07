@@ -52,6 +52,7 @@ jobs:
             subscription_plan TEXT, subscription_cycle TEXT, subscription_status TEXT,
             subscription_started_at TIMESTAMPTZ, subscription_expires_at TIMESTAMPTZ
           );
+          CREATE TABLE messages (id SERIAL PRIMARY KEY);
           CREATE TABLE users (
             id SERIAL PRIMARY KEY, phone TEXT UNIQUE NOT NULL, company_id INTEGER NOT NULL REFERENCES companies(id),
             password TEXT NOT NULL, status TEXT NOT NULL, role TEXT NOT NULL, invite_token TEXT,
@@ -61,6 +62,7 @@ jobs:
           SQL
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207140000_add_billing_transactions/migration.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207160000_billing_invoices/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207162000_ai_action_receipts/migration.sql
       - run: npm test -- --runInBand
       - run: npm run build
 
