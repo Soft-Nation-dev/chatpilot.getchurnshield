@@ -245,3 +245,5 @@ Maintain the individual group records under `docs/implementation/` as work progr
 | 2026-12-07 | Group 6 tool deduplication | `aaf1764`, `f4a42ad`, `9700775` | CI pending | Added per-turn argument-hash cache so concurrent identical AI tool calls execute once; ambiguous rejected calls are not retried within the turn. Durable cross-job idempotency remains open. |
 
 | 2026-12-07 | Group 9 billing read-access fix | `0153eb1`, `1b0192e` | CI pending | Current billing endpoint now enforces owner-only access; manager/agent regression tests added. Public plans and signed provider webhooks remain unaffected. |
+
+| 2026-12-07 | Group 8 Meta webhook deduplication | `f9ff379`, `4d6f884` | CI pending | Social event insert and post comment counter increment are now atomic; duplicate deliveries no longer inflate comment counts; regression tests added. |
