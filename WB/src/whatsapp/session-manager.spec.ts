@@ -66,3 +66,33 @@ describe('SessionManager lifecycle safety', () => {
     expect((manager as any).sessions.size).toBe(0)
   })
 })
+
+describe('SessionManager delivery receipts', () => {
+  it('processes every supported outbound receipt and skips invalid updates', async () => {
+    const manager = new SessionManager({} as any, {} as any);
+    const hook = jest.spyOn(manager as any, 'sendUpdateMessageHookWithRetry').mockResolvedValue(true);
+    await (manager as any).handleDeliveryReceipts([
+      { key: { id: 'one', fromMe: true }, update: { status: 3 } },
+      { key: { id: 'two', fromMe: true }, update: { status: 4 } },
+      { key: { id: 'incoming', fromMe: false }, update: { status: 4 } },
+      { key: { fromMe: true }, update: { status: 3 } },
+      { key: { id: 'unknown', fromMe: true }, update: { status: 99 } },
+    ]);
+    expect(hook).toHaveBeenCalledTimes(2);
+    expect(hook).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 'one', status: 'delivered' }));
+    expect(hook).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 'two', status: 'read' }));
+    await (manager as any).handleDeliveryReceipts([]);
+    expect(hook).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores connection updates from a superseded socket', async () => {
+    const manager = new SessionManager({} as any, {} as any);
+    const session = { id: 'company-4', sock: {}, connectionStatus: 'open' };
+    (manager as any).sessions.set(session.id, session);
+    const oldSocket = { end: jest.fn() };
+    await (manager as any).handleConnectionUpdate(session.id, { connection: 'close' }, oldSocket);
+    expect(session.connectionStatus).toBe('open');
+    expect(oldSocket.end).not.toHaveBeenCalled();
+    expect((manager as any).reconnectTimers.size).toBe(0);
+  });
+});
