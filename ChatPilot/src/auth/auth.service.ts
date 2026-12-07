@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import * as bcrypt from 'bcrypt'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { PrismaService } from 'src/prisma/prisma.service'
 import { ConfigsService } from 'src/config/config.service'
 import { SignupDto } from './dto/signup.dto'
@@ -74,7 +75,7 @@ export class AuthService {
       return { user, company }
     })
 
-    return this.generateTokens(result.user)
+    return this.issueTokens(result.user)
   }
 
   async login(dto: LoginDto) {
@@ -119,7 +120,7 @@ export class AuthService {
       select: { id: true },
     })
 
-    return this.generateTokens(user)
+    return this.issueTokens(user)
   }
 
   async refresh(refreshToken: string) {
@@ -137,6 +138,7 @@ export class AuthService {
           role: true,
           status: true,
           token_version: true,
+          refresh_token_hash: true,
           company: {
             select: {
               account_status: true,
@@ -150,14 +152,64 @@ export class AuthService {
       if (!user || user.status !== 'active') {
         throw new UnauthorizedException('Invalid refresh token')
       }
-
       if (payload.tv !== undefined && payload.tv !== user.token_version) {
         throw new UnauthorizedException('Invalid refresh token')
       }
-
       this.assertCompanyAccess(user.company)
 
-      return this.generateTokens(user)
+      const incomingHash = this.refreshTokenDigest(refreshToken)
+      const tokens = this.generateTokens(user)
+      const nextHash = this.refreshTokenDigest(tokens.refresh_token)
+
+      if (user.refresh_token_hash) {
+        if (!this.matchesRefreshHash(user.refresh_token_hash, incomingHash)) {
+          // A signed token that no longer matches the stored hash is a replay.
+          // Revoke the current token family so a stolen old token cannot keep
+          // rotating alongside the legitimate session.
+          await this.prisma.users.updateMany({
+            where: {
+              id: user.id,
+              token_version: user.token_version,
+              refresh_token_hash: user.refresh_token_hash,
+            },
+            data: {
+              token_version: { increment: 1 },
+              refresh_token_hash: null,
+              revoked_at: new Date(),
+            },
+          })
+          throw new UnauthorizedException('Refresh token reuse detected')
+        }
+        const rotated = await this.prisma.users.updateMany({
+          where: {
+            id: user.id,
+            status: 'active',
+            token_version: user.token_version,
+            refresh_token_hash: user.refresh_token_hash,
+          },
+          data: { refresh_token_hash: nextHash },
+        })
+        if (rotated.count !== 1) {
+          throw new UnauthorizedException('Refresh token has already been used')
+        }
+      } else {
+        // One-time migration path for refresh tokens issued before hash storage
+        // was introduced. The first successful refresh binds the token family.
+        const upgraded = await this.prisma.users.updateMany({
+          where: {
+            id: user.id,
+            status: 'active',
+            token_version: user.token_version,
+            refresh_token_hash: null,
+          },
+          data: { refresh_token_hash: nextHash },
+        })
+        if (upgraded.count !== 1) {
+          throw new UnauthorizedException('Refresh token has already been used')
+        }
+      }
+
+      return tokens
     } catch {
       throw new UnauthorizedException('Invalid refresh token')
     }
@@ -398,6 +450,7 @@ export class AuthService {
         data: {
           password: hashedPassword,
           token_version: { increment: 1 },
+          refresh_token_hash: null,
         },
         select: { id: true },
       })
@@ -470,12 +523,45 @@ export class AuthService {
       expiresIn: '15m',
     })
 
-    const refresh_token = this.jwtService.sign(payload, {
-      secret: this.configsService.jwtRefreshSecret,
-      expiresIn: '7d',
-    })
+    const refresh_token = this.jwtService.sign(
+      { ...payload, jti: randomUUID() },
+      {
+        secret: this.configsService.jwtRefreshSecret,
+        expiresIn: '7d',
+      },
+    )
 
     return { access_token, refresh_token }
+  }
+
+  private async issueTokens(user: {
+    id: number
+    phone: string
+    company_id: number
+    role: string
+    token_version: number
+  }) {
+    const tokens = this.generateTokens(user)
+    await this.prisma.users.update({
+      where: { id: user.id },
+      data: { refresh_token_hash: this.refreshTokenDigest(tokens.refresh_token) },
+      select: { id: true },
+    })
+    return tokens
+  }
+
+  private refreshTokenDigest(token: string): string {
+    return createHash('sha256').update(token).digest('hex')
+  }
+
+  private matchesRefreshHash(stored: string, incoming: string): boolean {
+    const storedBytes = Buffer.from(stored, 'hex')
+    const incomingBytes = Buffer.from(incoming, 'hex')
+    return (
+      storedBytes.length === 32 &&
+      incomingBytes.length === 32 &&
+      timingSafeEqual(storedBytes, incomingBytes)
+    )
   }
 
   private assertCompanyAccess(company: {
