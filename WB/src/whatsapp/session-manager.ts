@@ -141,15 +141,15 @@ export class SessionManager {
         try {
           const cleanPhoneNumber = phoneNumber.replace(/\D/g, '');
           await new Promise(resolve => setTimeout(resolve, 2000));
-          this.logger.info(`[${id}] Requesting pairing code for phone number: ${cleanPhoneNumber}`);
+          this.logger.info(`[${id}] Requesting WhatsApp pairing code.`);
           const pairingCode = await sock.requestPairingCode(cleanPhoneNumber);
           this.pairingCodes.set(id, pairingCode);
-          this.logger.info(`[${id}] Pairing code received: ${pairingCode}`);
+          this.logger.info(`[${id}] WhatsApp pairing code issued.`);
         } catch (error: any) {
-          this.logger.error(`[${id}] Error requesting pairing code:`, error?.message || 'Unknown error');
+          this.logger.error(`[${id}] WhatsApp pairing code request failed.`);
           const fallbackCode = Math.floor(10000000 + Math.random() * 90000000).toString();
           this.pairingCodes.set(id, fallbackCode);
-          this.logger.info(`[${id}] Generated fallback pairing code: ${fallbackCode}`);
+          this.logger.warn(`[${id}] A fallback pairing code was generated; live pairing validation is required.`);
         }
       }
 
@@ -255,11 +255,7 @@ export class SessionManager {
       };
       this.sessions.set(id, session);
 
-      const sessionPhone =sock?.user?.id?.split(':')[0] || 'Pending authentication';
-
-      this.logger.info(
-        `[${id}] ✅ Session created successfully${sock?.user ? `, Phone: ${sessionPhone}` : ' (awaiting connection)'}`,
-      );
+      this.logger.info(`[${id}] WhatsApp session initialized.`);
       return session;
     } catch (error: any) {
       this.logger.error(
@@ -293,7 +289,7 @@ export class SessionManager {
             {
               context: 'handleConnectionUpdate',
               error: err.message,
-              parameters: { id, connection, lastDisconnect },
+              parameters: { id, connection },
             },
             'status-api',
           );
@@ -372,8 +368,7 @@ export class SessionManager {
     }
 
     if (connection === 'open') {
-      const phoneNumber = sock.user?.id?.split(':')[0] || 'Unknown';
-      this.logger.info(`[${id}] ✅ WhatsApp connected! Phone: ${phoneNumber}`);
+      this.logger.info(`[${id}] WhatsApp connection established.`);
       this.reconnectionAttempts.delete(id);
 
       sock.sendPresenceUpdate('available').catch((err: any) => {
@@ -854,13 +849,12 @@ export class SessionManager {
         message: 'Session not found',
       };
     }
-    this.logger.info({ user: session.sock.user }, 'session');
     const status = (session.connectionStatus || 'UNKNOWN').toUpperCase();
     const isActive = status !== 'CLOSE';
 
     const phoneNumber = session.sock?.user?.id?.split(':')[0] || 'Unknown';
 
-    this.logger.info(`[${id}] Session status: ${status}, Phone: ${phoneNumber}`);
+    this.logger.info(`[${id}] Session status: ${status}`);
 
     if (status === 'CLOSE' && session.lastDisconnectError) {
       return {
@@ -871,7 +865,7 @@ export class SessionManager {
       };
     }
 
-    this.logger.info({ isActive, phoneNumber }, 'isActive');
+    this.logger.info({ isActive }, 'isActive');
     return {
       status: isActive ? 'CONNECTED' : 'DISCONNECTED',
       isActive: isActive && phoneNumber !== 'Unknown',
