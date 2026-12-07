@@ -67,6 +67,23 @@ describe('SessionManager lifecycle safety', () => {
   })
 })
 
+describe('SessionManager stale socket protection', () => {
+  it('recognizes only the socket currently registered for a session', () => {
+    const manager = new SessionManager({} as any, {} as any);
+    const activeSocket = {};
+    const staleSocket = {};
+    (manager as any).sessions.set('company-stale', {
+      id: 'company-stale',
+      sock: activeSocket,
+      connectionStatus: 'open',
+    });
+
+    expect((manager as any).isCurrentSocket('company-stale', activeSocket)).toBe(true);
+    expect((manager as any).isCurrentSocket('company-stale', staleSocket)).toBe(false);
+    expect((manager as any).isCurrentSocket('missing-session', activeSocket)).toBe(false);
+  });
+});
+
 describe('SessionManager delivery receipts', () => {
   it('processes every supported outbound receipt and skips invalid updates', async () => {
     const manager = new SessionManager({} as any, {} as any);
