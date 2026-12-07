@@ -25,7 +25,7 @@ export function createSignedMediaUrl(fileUrl: string, secret: string | undefined
 }
 
 export function verifySignedMediaKey(key: string, expiresAt: string | number | undefined, signature: string | undefined, secret: string | undefined, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
-  if (!secret || !signature || !key || key.length > 512 || key.startsWith('/') || key.includes('\\\\') || key.includes('..') || key.split('/').some(part => !part || part === '.')) return false
+  if (!secret || !signature || !key || key.length > 512 || key.startsWith('/') || key.includes('\\') || key.includes('..') || key.split('/').some(part => !part || part === '.')) return false
   const expiry = Number(expiresAt)
   if (!Number.isSafeInteger(expiry) || expiry <= nowSeconds || expiry > nowSeconds + 60 * 60) return false
   if (!/^[a-f0-9]{64}$/i.test(signature)) return false

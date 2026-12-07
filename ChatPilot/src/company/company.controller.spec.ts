@@ -14,6 +14,8 @@ describe('CompanyController tenant boundaries', () => {
       setBotActivation: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
       updateCompany: jest.fn().mockResolvedValue({ cal_api_key: 'must-not-leak' }),
       canAccessPrivateMedia: jest.fn().mockResolvedValue(true),
+      canAccessMedia: jest.fn().mockResolvedValue({ allowed: true, is_public: false }),
+      createPreviewUrls: jest.fn().mockResolvedValue({ preview_urls: {}, public_urls: [] }),
     }
     const contactService = {
       getContactById: jest.fn(),
@@ -33,7 +35,7 @@ describe('CompanyController tenant boundaries', () => {
       {} as any,
       {} as any,
     )
-    return { controller, companyService, contactService }
+    return { controller, companyService, contactService, companyAccess }
   }
 
   it('does not send a dashboard message to a contact owned by another company', async () => {
@@ -104,5 +106,22 @@ describe('CompanyController tenant boundaries', () => {
     expect(companyService.canAccessPrivateMedia).toHaveBeenCalledWith(
       'companies/7/asset-123.pdf',
     )
+  })
+  it('checks signed preview access through the media authorization service', async () => {
+    const { controller, companyService } = buildController()
+    await expect(controller.mediaAccess('companies/7/asset-123.jpg', '1234567890', 'signature'))
+      .resolves.toEqual({ allowed: true, is_public: false })
+    expect(companyService.canAccessMedia).toHaveBeenCalledWith(
+      'companies/7/asset-123.jpg',
+      '1234567890',
+      'signature',
+    )
+  })
+
+  it('creates preview URLs only after verifying company ownership', async () => {
+    const { controller, companyService } = buildController()
+    const url = 'https://cdn.example.test/media/companies/7/house.jpg'
+    await controller.createAssetPreviewUrls({ user: { userId: 1 } }, 7, { urls: [url] })
+    expect(companyService.createPreviewUrls).toHaveBeenCalledWith(7, [url])
   })
 })

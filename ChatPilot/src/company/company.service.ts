@@ -710,7 +710,7 @@ Generate ONLY the system prompt text, no explanations.`,
     signature?: string,
     serviceKey?: string,
   ): Promise<{ allowed: boolean; is_public: boolean }> {
-    const match = /^(?:companies|uploads\\/company-assets)\\/(\\d+)\\/[^/]+$/.exec(key || '')
+    const match = /^(?:companies|uploads\/company-assets)\/(\d+)\/[^/]+$/.exec(key || '')
     if (!match) return { allowed: false, is_public: false }
     const companyId = Number(match[1])
     if (!Number.isSafeInteger(companyId) || companyId <= 0) {
