@@ -11,7 +11,12 @@ describe('AuthService password recovery OTP', () => {
 
   function build(user: any = { id: 4, phone: '2348012345678' }, challenge: any = null) {
     const tx: any = {
-      auth_challenges: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      auth_challenges: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: 22 }),
+      },
       users: { update: jest.fn().mockResolvedValue({ id: 4 }) },
     }
     const prisma: any = {
@@ -47,9 +52,10 @@ describe('AuthService password recovery OTP', () => {
   })
 
   it('stores only a keyed OTP digest and sends through the configured delivery company', async () => {
-    const { service, prisma, companyService, whatsBaileyService } = build()
+    const { service, prisma, tx, companyService, whatsBaileyService } = build()
     await expect(service.forgotPassword({ phone: '2348012345678' } as any)).resolves.toEqual(genericResponse)
-    const data = prisma.auth_challenges.create.mock.calls[0][0].data
+    const data = tx.auth_challenges.create.mock.calls[0][0].data
+    expect(tx.$queryRaw).toHaveBeenCalled()
     expect(data.purpose).toBe('password_reset')
     expect(data.code_hash).toMatch(/^[a-f0-9]{64}$/)
     expect(data).not.toHaveProperty('otp_code')
