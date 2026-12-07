@@ -245,6 +245,8 @@ model messages {
   processed             Boolean   @default(false)
   original_message_type String?   @default("text") @db.VarChar(50)
   wb_id                 String?   @db.VarChar
+  delivery_status       String?   @db.VarChar(20)
+  delivery_updated_at   DateTime? @db.Timestamptz(6)
   exclude_from_ai       Boolean   @default(false)
   contacts              contacts  @relation(fields: [contact_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
