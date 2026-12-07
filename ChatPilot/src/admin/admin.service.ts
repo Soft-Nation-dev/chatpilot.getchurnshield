@@ -260,6 +260,7 @@ export class AdminService {
         email: true,
         account_status: true,
         subscription_plan: true,
+        subscription_cycle: true,
         subscription_status: true,
         subscription_started_at: true,
         subscription_expires_at: true,
