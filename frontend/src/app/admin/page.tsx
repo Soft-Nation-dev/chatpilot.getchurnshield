@@ -52,6 +52,7 @@ type Company = {
   updated_at: string | null;
   account_status: "active" | "suspended";
   subscription_plan: string;
+  subscription_cycle: 'monthly' | 'six_months' | 'annual';
   subscription_status: string;
   subscription_started_at: string | null;
   subscription_expires_at: string | null;
@@ -106,6 +107,7 @@ type CompanyForm = {
   email: string;
   account_status: string;
   subscription_plan: string;
+  subscription_cycle: 'monthly' | 'six_months' | 'annual';
   subscription_status: string;
   subscription_started_at: string;
   subscription_expires_at: string;
@@ -292,6 +294,7 @@ export default function AdminPage() {
       email: company.email || "",
       account_status: company.account_status,
       subscription_plan: company.subscription_plan,
+      subscription_cycle: company.subscription_cycle || 'monthly',
       subscription_status: company.subscription_status,
       subscription_started_at: dateInput(company.subscription_started_at),
       subscription_expires_at: dateInput(company.subscription_expires_at),
@@ -1429,6 +1432,23 @@ export default function AdminPage() {
                       className="mt-2 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal"
                       placeholder="trial, starter, growth…"
                     />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Billing cycle
+                    <select
+                      value={companyForm.subscription_cycle}
+                      onChange={(event) =>
+                        setCompanyForm({
+                          ...companyForm,
+                          subscription_cycle: event.target.value as CompanyForm['subscription_cycle'],
+                        })
+                      }
+                      className="mt-2 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal"
+                    >
+                      <option value="monthly">Monthly</option>
+                      <option value="six_months">6 months</option>
+                      <option value="annual">1 year</option>
+                    </select>
                   </label>
                   <label className="text-xs font-semibold text-slate-600">
                     Status
