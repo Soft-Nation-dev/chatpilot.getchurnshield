@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { ConflictException, Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from 'src/prisma/prisma.service'
 import {
   decryptMessage,
@@ -78,20 +78,50 @@ export class SocialAccountService {
       last_error: null,
     }
 
-    return this.prisma.social_accounts.upsert({
-      where: {
-        platform_external_id: {
-          platform: data.platform,
-          external_id: data.externalId,
-        },
-      },
-      create: {
-        platform: data.platform,
-        external_id: data.externalId,
-        ...payload,
-      },
-      update: payload,
+    const identity = {
+      platform: data.platform,
+      external_id: data.externalId,
+    }
+
+    // Update only a row already owned by this company. Never transfer ownership,
+    // including when an existing account has been deactivated.
+    const update = {
+      page_id: payload.page_id,
+      ig_user_id: payload.ig_user_id,
+      name: payload.name,
+      username: payload.username,
+      access_token: payload.access_token,
+      token_expires_at: payload.token_expires_at,
+      scopes: payload.scopes,
+      is_active: payload.is_active,
+      last_error: payload.last_error,
+    }
+    const where = { ...identity, company_id: data.companyId }
+    const existing = await this.prisma.social_accounts.updateManyAndReturn({
+      where,
+      data: update,
     })
+    if (existing.length) return existing[0]
+
+    try {
+      return await this.prisma.social_accounts.create({
+        data: { ...identity, ...payload },
+      })
+    } catch (error) {
+      if ((error as { code?: string })?.code !== 'P2002') throw error
+
+      // A concurrent connection may have created the row. Only retry the
+      // tenant-scoped update; a different company's row remains untouched.
+      const concurrent = await this.prisma.social_accounts.updateManyAndReturn({
+        where,
+        data: update,
+      })
+      if (concurrent.length) return concurrent[0]
+
+      throw new ConflictException(
+        'This social account is already connected to another company',
+      )
+    }
   }
 
   token(account: { access_token: string }): string {

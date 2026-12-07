@@ -41,12 +41,12 @@
 - [x] Create the shared working branch `cloud-work` from `main`.
 - [x] Add this roadmap to `cloud-work` and keep it current.
 - [ ] Establish baseline test/build results for ChatPilot, WB and frontend.
-- [ ] Confirm GitHub Actions validation triggers for pull requests from `cloud-work`.
-- [ ] Record any CI/environment blockers without bypassing required checks.
+- [x] Confirm GitHub Actions validation triggers for pull requests from `cloud-work` (PR #1, run 47780944522).
+- [x] Record CI/environment blockers without bypassing required checks (local DNS/dependencies unavailable; use remote CI).
 
 ## Batch 1 — Security and tenant isolation (P0)
 
-- [x] Authenticate WB-to-ChatPilot inbound, status, delivery-update and media-upload webhook requests using a dedicated shared service credential; reject missing/invalid credentials.
+- [x] Authenticate WB-to-ChatPilot inbound, status, delivery-update and media-upload webhook requests using the existing shared internal service credential; reject missing/invalid credentials.
 - [x] Add the corresponding credential to WB configuration and ensure every outbound WB webhook call sends it.
 - [x] Protect background-task enqueue and stale-job maintenance endpoints; replace destructive GET operations with authenticated POST/administrative operations.
 - [x] Remove or lock down the unauthenticated database-wide duplicate-contact merge endpoint; provide a safe, authenticated maintenance path only if still needed.
@@ -54,6 +54,8 @@
 - [ ] Enforce contact/company ownership in every message, history, automation, asset and Buyer Finder route; use tenant-scoped database queries where practical.
 - [x] Fix the authenticated send-message route so the selected contact must belong to the requested company.
 - [ ] Audit all controller routes for missing authentication, missing role checks and cross-tenant IDOR.
+- [ ] Prevent cross-company social-account reassignment (implemented with tenant-scoped atomic updates and unique-conflict handling; five unit tests added; awaiting CI on new head).
+- [ ] Revalidate OAuth callback owner authorization and manual token/account binding.
 - [x] Remove insecure default Bull Board credentials; fail closed when credentials are missing and compare credentials safely.
 - [x] Return allow-listed company/profile DTOs; never return internal credentials such as integration API keys to ordinary users.
 - [x] Apply contact-phone visibility consistently. Agents with the approved permission may see numbers; users without permission must receive redacted values from every API, not only the list endpoint.
@@ -63,7 +65,7 @@
 
 **Acceptance:** No unauthenticated caller can trigger privileged internal jobs or mutate tenant data; a user cannot access another company's contacts, messages, media or credentials; approved agents can see phone numbers only within their permission scope.
 
-**Batch 1 note:** R2 PDFs now require the internal service credential and a registered company asset; legacy `/uploads/company-assets` document paths are blocked. Derived document-page images and explicit publication controls for marketing images/videos still need work. Full test/build validation is pending GitHub Actions.
+**Batch 1 note:** Prior commits implement signed private-media access and explicit marketing publication controls, including document-page derivatives. End-to-end privacy checks, remote-fetch restrictions and a complete route/role audit remain open. CI run 47780944522 passed API tests/build, WB tests/build and frontend build at `40383a1a73a0085e2e3ce63fafc719be3133096a`; this is not a production verification. The latest social-account fix requires fresh CI. Before a production merge, verify the configured shared `chatPilot_API_KEY` matches between services, verify `ADMIN_SECRET`, confirm `COLD_OUTREACH_ENABLED` remains false, and review the two pending migrations and media privacy behavior with production-equivalent fixtures. Do not expose values or bypass checks.
 
 ## Batch 2 — Authentication and account protection (P0)
 
@@ -179,4 +181,5 @@
 |---|---|---|---|---|
 | 2026-12-07 | Repository setup | `cloud-work` | Archive SHA matches `main`; roadmap committed | Complete |
 | 2026-12-07 | Batch 1 security hardening | `5c4430b2decc49a65a883f4c0102a6af63570c03` | Local TypeScript syntax transpilation and `git diff --check` pass; full tests/build not yet run because dependencies are not installed and DNS is unavailable | In progress — media privacy, full route audit and remote CI remain open |
-
+| 2026-12-07 | Batch 1 CI checkpoint | PR #1 / `40383a1` | [CI run 47780944522](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/actions/runs/47780944522): all three jobs passed | Validated prior head; not merged |
+| 2026-12-07 | Social account tenant ownership | PR #1 | Five regression tests added; new CI pending | Implemented; do not mark complete until validated |
