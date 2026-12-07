@@ -99,3 +99,9 @@ Continue on `cloud-work`. Latest CI passed. Next, test reconnect timer cleanup a
 - Process every eligible outbound delivered/read receipt, skip invalid/unsupported updates, await connection handler errors, ignore superseded socket connection and message processing events.
 - Added two regression tests; execution pending CI. No migration, environment change or production deployment.
 - Remaining: stale credential/cache event audit, durable send idempotency, retry persistence, monotonic delivery state, reconnect integration tests, media limits and takeover race.
+
+## Reconnect preservation checkpoint
+
+- CI 47825360015 passed at dde1cdff, resolving the earlier stale-event CI uncertainty.
+- Commits 3e07240 and 1bf10525 remove destructive logout on ordinary connect requests and add a regression test. The manager now handles reuse/replacement through its existing lock.
+- New CI pending. Live reconnect/restore and durable delivery idempotency remain open. No production operations performed.
