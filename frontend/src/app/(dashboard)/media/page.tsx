@@ -22,6 +22,8 @@ import {
   uploadMedia,
 } from '@/lib/media-client'
 import { MEDIA_ACCEPT, MEDIA_LIMIT_SUMMARY } from '@/lib/media-policy'
+import { useAuth } from '@/context/auth-context'
+import api from '@/lib/api'
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
@@ -30,6 +32,8 @@ function formatBytes(bytes: number) {
 }
 
 export default function MediaLibraryPage() {
+  const { user } = useAuth()
+  const companyId = user?.company_id
   const inputRef = useRef<HTMLInputElement>(null)
   const [items, setItems] = useState<MediaItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -43,13 +47,25 @@ export default function MediaLibraryPage() {
   const load = useCallback(async () => {
     setError('')
     try {
-      setItems(await listMedia())
+      const [media, assetsResponse] = await Promise.all([
+        listMedia(),
+        companyId ? api.get(`/companies/${companyId}/assets`) : Promise.resolve({ data: [] }),
+      ])
+      const assets = Array.isArray(assetsResponse.data) ? assetsResponse.data : []
+      setItems(media.map(item => {
+        const asset = assets.find((row: any) => row.file_url === item.url)
+        return {
+          ...item,
+          property_extraction_status: asset?.property_extraction_status,
+          property_extraction_error: asset?.property_extraction_error,
+        }
+      }))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load your media library.')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [companyId])
 
   useEffect(() => { load() }, [load])
 
@@ -63,6 +79,7 @@ export default function MediaLibraryPage() {
     try {
       const item = await uploadMedia(file)
       setItems(current => [item, ...current.filter(existing => existing.key !== item.key)])
+      await load()
       setNotice(
         file.type === 'application/pdf'
           ? 'PDF uploaded. Property extraction and deduplication are running in the background.'
@@ -208,6 +225,12 @@ export default function MediaLibraryPage() {
                     <p className={`mt-1 text-[10px] font-medium ${item.is_public ? 'text-emerald-700' : 'text-slate-500'}`}>
                       {item.is_public ? 'Published marketing asset' : 'Private until a content post is published'}
                     </p>
+                    {item.contentType === 'application/pdf' ? (
+                      <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2">
+                        <p className="text-[11px] font-semibold capitalize text-slate-700">Property extraction: {item.property_extraction_status || 'pending'}</p>
+                        {item.property_extraction_error ? <p className="mt-1 text-[11px] text-red-600">{item.property_extraction_error}</p> : null}
+                      </div>
+                    ) : null}
                   </div>
                   <input readOnly value={item.url} onFocus={event => event.currentTarget.select()} aria-label={`Asset URL, private until published, for ${item.name}`} className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-600 outline-none focus:border-emerald-400" />
                   <div className="grid grid-cols-2 gap-2">
