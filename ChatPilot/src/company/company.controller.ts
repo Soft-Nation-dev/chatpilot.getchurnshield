@@ -61,6 +61,12 @@ export class CompanyController {
     await this.companyAccess.assertAccess({ userId }, companyId)
   }
 
+  private requireAssetManager(user: any) {
+    if (!['owner', 'manager'].includes(user?.role)) {
+      throw new ForbiddenException('Insufficient role')
+    }
+  }
+
   @ApiOperation({ summary: 'Create Company' })
   @ApiBody({
     type: CreateCompanyDto,
@@ -725,6 +731,7 @@ export class CompanyController {
     @Body() body: { url: string },
   ) {
     await this.verifyOwnership(req.user.userId, id)
+    this.requireAssetManager(req.user)
     return this.companyService.unregisterExternalMedia(id, body.url)
   }
 
@@ -756,6 +763,7 @@ export class CompanyController {
     @Param('assetId', ParseIntPipe) assetId: number,
   ) {
     await this.verifyOwnership(req.user.userId, id)
+    this.requireAssetManager(req.user)
     return this.companyService.deleteAsset(id, assetId)
   }
 
