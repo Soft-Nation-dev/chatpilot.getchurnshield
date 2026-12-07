@@ -1,6 +1,6 @@
 # Group 4 — WhatsApp gateway reliability
 
-**Status:** Partial implementation committed; CI validation pending; not merged or deployed  
+**Status:** Partial implementation committed; CI passed at 8686afd; not merged or deployed  
 **Working branch:** `cloud-work`
 
 ## Objectives
@@ -49,7 +49,7 @@ No Group 4 database migration was added. Session records remain in the existing 
 
 ## Tests performed and actual results
 
-Focused lifecycle tests were added to `session-manager.spec.ts`. CI validation for the current code head is pending. The preceding CI run `47822399567` passed the prior WB test/build and API/frontend/infrastructure jobs; the latest lifecycle changes require a fresh run.
+Focused lifecycle tests were added to `session-manager.spec.ts`. CI run 47823122880 completed successfully at 8686afd77bfe178f96299c7872088883171a1891. The preceding CI run `47822399567` passed the prior WB test/build and API/frontend/infrastructure jobs; the latest lifecycle changes require a fresh run.
 
 No live WhatsApp session was reset, logged out or re-paired. No production gateway deployment was performed.
 
@@ -77,8 +77,8 @@ Do not deploy until the required session encryption key is provisioned. Test wit
 
 ## Instructions for resuming development
 
-Continue on `cloud-work`. Run the latest CI suite first. Then test reconnect timer cleanup and credential restore in a disposable environment, followed by message idempotency and delivery-state correctness. Keep Baileys; do not migrate to the official WhatsApp Business API.
+Continue on `cloud-work`. Latest CI passed. Next, test reconnect timer cleanup and credential restore in a disposable environment, followed by message idempotency and delivery-state correctness. Keep Baileys; do not migrate to the official WhatsApp Business API.
 
 ## Completion status
 
-**Implemented:** partial. **Tested:** lifecycle tests added; latest CI pending. **Merged:** no. **Deployed:** no. **Production-verified:** no. Group 4 remains in progress.
+**Implemented:** partial. **Tested:** lifecycle tests added; latest CI passed. **Merged:** no. **Deployed:** no. **Production-verified:** no. Group 4 remains in progress.
