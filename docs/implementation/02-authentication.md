@@ -1,6 +1,6 @@
 # Group 2 — Authentication and account protection
 
-**Status:** Assessment complete; implementation not yet started  
+**Status:** Partial implementation committed; CI validation in progress; not merged or deployed  
 **Working branch:** `cloud-work`  
 **Target:** Existing NestJS authentication and Prisma user/account flows
 
@@ -37,9 +37,18 @@ The Prisma `users` model currently has only `otp_code` and `otp_expires_at` for 
 9. Encrypt persisted Baileys/WhatsApp credentials and sensitive state at rest, with key separation and recovery documentation.
 10. Redact OTPs, access/refresh tokens, secrets, phone numbers and message content from authentication logs.
 
-## Files expected to change
+## Files changed so far
 
-Likely scope includes `ChatPilot/src/auth/auth.service.ts`, controller/DTOs, auth tests, `ChatPilot/src/company/company.service.ts` and deletion-flow tests, `ChatPilot/prisma/schema.prisma`, a new additive Prisma migration, configuration service/config schema, environment examples, and WhatsApp session persistence/crypto services. Confirm exact dependencies before editing.
+- `ChatPilot/src/common/otp.ts` and `otp.spec.ts`
+- `ChatPilot/src/auth/auth.service.ts` and `auth.otp.spec.ts`
+- `ChatPilot/src/company/company.service.ts` and `company-otp.spec.ts`
+- `ChatPilot/prisma/schema.prisma`
+- `ChatPilot/prisma/migrations/20261207130000_add_auth_challenges/migration.sql`
+- `ChatPilot/src/config/config.configuration.ts` and `config.service.ts`
+- `ChatPilot/.env.example`
+- `docs/implementation/02-authentication.md` and `docs/IMPLEMENTATION_ROADMAP.md`
+
+Refresh-token storage/rotation, data-encryption key separation and WhatsApp credential encryption have not yet been implemented.
 
 ## Architecture and implementation decisions
 
@@ -53,32 +62,28 @@ The current OTP columns are legacy plaintext fields. Plan a migration that adds 
 
 A dedicated OTP HMAC/hash secret and a separate data-encryption key/key-version configuration may be required. Names and validation rules must be agreed in implementation; never put secret values in the repository. Existing `JWT_SECRET` and `JWT_REFRESH_SECRET` must remain distinct and must not be repurposed.
 
-## Tests required
+## Tests required and current results
 
-- Secure OTP generation and digest-at-rest assertions.
-- Expiry, resend cooldown, attempt limit and generic account-recovery response.
-- Atomic one-time consumption, including concurrent replay attempts.
-- Password reset increments token version and rejects old access/refresh tokens.
-- Password recovery cannot satisfy company deletion and vice versa.
-- Company deletion OTP remains single-use and is not consumed by password-reset operations.
-- OTP delivery failure does not leave a misleading usable challenge.
-- No OTP/token/customer content appears in logs.
-- Existing ciphertext remains readable throughout a staged encryption-key migration.
-- WhatsApp session encryption/decryption and invalid-key failure behavior.
+Added tests for secure OTP generation/digest comparison, generic unknown-account recovery response, keyed digest persistence, invalid-code attempt increments, transactional challenge consumption/token-version increment, and distinct company-deletion challenge creation.
 
-No Group 2 implementation tests have been run yet.
+**Validation status:** GitHub Actions PR validation run `47820297227` was observed in progress at this checkpoint. No pass/fail result is claimed yet. Local dependency installation and tests were not run because the execution environment cannot resolve GitHub/package hosts. The CI workflow runs Prisma generation, API Jest tests/build, WhatsApp gateway tests/build and frontend build.
+
+Still required: expiry/cooldown edge cases, simultaneous resend/replay tests, delivery-failure behavior, full company-deletion consumption tests, log redaction, migration compatibility, refresh-token invalidation integration, existing ciphertext compatibility and WhatsApp session encryption tests.
 
 ## Commit references
 
-No Group 2 implementation commit exists at this assessment checkpoint.
+Group 2 implementation commits are on `cloud-work`; the current PR #2 head is `5833e91b9a1710d3628567da94cea7166808250b`. Key commits include OTP utilities `de2b40d`, additive migration `55ef33a`, schema `d738b2c`, auth recovery `19a97b1` / `9741990` / `94620a0`, company deletion isolation `33958e5` / `5833e91`, and regression tests `c41c7c2`, `ebb25db`, `2fb5108`.
 
 ## Remaining issues and blockers
 
-The OTP delivery design needs a supported, configurable delivery path that does not depend on company ID 1. The encryption-key migration needs a versioned compatibility design. The company-deletion OTP flow must be updated in the same rollout as password recovery to avoid cross-purpose regressions.
+- `OTP_HASH_SECRET` must be added to the backend deployment secret store before OTP issuance can operate. No secret value has been generated, rotated or deployed here.
+- `OTP_DELIVERY_COMPANY_ID` defaults to `1` for backward compatibility but can be configured. Verify the configured sender account before release.
+- Simultaneous resend requests need a database-level serialization guard; the current cooldown logic is not yet proven race-safe.
+- The dedicated data-encryption key migration and WhatsApp credential encryption remain outstanding.
 
 ## Deployment and verification requirements
 
-Use additive migrations and validate them against a disposable PostgreSQL database first. Test OTP delivery with a controlled test account. Do not execute production migrations, rotate keys, invalidate production sessions or reset WhatsApp sessions until the migration and recovery plan has been reviewed and explicitly approved.
+Use the additive migration and validate it against a disposable PostgreSQL database first. Add a dedicated `OTP_HASH_SECRET` of at least 32 characters to deployment secrets and confirm `OTP_DELIVERY_COMPANY_ID` before enabling OTP issuance. Test delivery with a controlled account. No production migration, secret rotation, production deployment, session invalidation or WhatsApp reset has been performed for this group. Do not execute those actions until the migration and recovery plan has been reviewed and approved.
 
 ## Instructions for resuming development
 
@@ -86,4 +91,4 @@ Continue on `cloud-work`. Implement purpose-separated OTP storage and atomic con
 
 ## Completion status
 
-**Implemented:** no. **Tested:** no. **Merged:** no. **Deployed:** no. **Production-verified:** no. This document records an assessment, not completion.
+**Implemented:** partial. **Tested:** focused tests added; CI pending at last check. **Merged:** no (draft PR #2 only). **Deployed:** no. **Production-verified:** no. Group 2 remains in progress and must not be marked complete.
