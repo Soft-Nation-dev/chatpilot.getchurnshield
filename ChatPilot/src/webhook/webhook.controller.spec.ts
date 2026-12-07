@@ -8,14 +8,16 @@ describe('WebhookController', () => {
   let controller: WebhookController
 
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    const moduleBuilder = Test.createTestingModule({
       controllers: [WebhookController],
       providers: [
         { provide: WebhookService, useValue: {} },
         { provide: WebhookIngressService, useValue: {} },
-        { provide: InternalServiceAuthGuard, useValue: { canActivate: () => true } },
       ],
-    }).compile()
+    }).overrideGuard(InternalServiceAuthGuard).useValue({
+      canActivate: () => true,
+    })
+    const module: TestingModule = await moduleBuilder.compile()
 
     controller = module.get<WebhookController>(WebhookController)
   })
