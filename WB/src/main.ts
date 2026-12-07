@@ -7,6 +7,7 @@ import { json, urlencoded } from 'express';
 async function bootstrap() {
   try {
     const app = await NestFactory.create(AppModule);
+    app.enableShutdownHooks(['SIGTERM', 'SIGINT']);
     const configService = app.get(ConfigService);
 
     app.use(json({ limit: '50mb' }));
@@ -69,16 +70,6 @@ process.on('uncaughtException', (error) => {
     console.error('❌ Critical uncaught exception - exiting process');
     process.exit(1);
   }
-});
-
-process.on('SIGTERM', () => {
-  console.log('👋 Received SIGTERM, shutting down gracefully');
-  process.exit(0);
-});
-
-process.on('SIGINT', () => {
-  console.log('👋 Received SIGINT, shutting down gracefully');
-  process.exit(0);
 });
 
 bootstrap();
