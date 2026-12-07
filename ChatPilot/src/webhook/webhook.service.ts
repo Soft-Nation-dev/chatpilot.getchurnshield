@@ -456,9 +456,12 @@ export class WebhookService {
     status?: string
   }): Promise<string> {
     if (!body.id) return 'message id missing'
-    if (body.status === 'read') {
-      await this.contactService.markOutgoingMessageRead(body.id)
-    }
+    const status = String(body.status || '').toLowerCase()
+    if (!['sent', 'delivered', 'read'].includes(status)) return 'ignored'
+    await this.contactService.markOutgoingMessageStatus(
+      body.id,
+      status as 'sent' | 'delivered' | 'read',
+    )
     return 'success'
   }
 }
