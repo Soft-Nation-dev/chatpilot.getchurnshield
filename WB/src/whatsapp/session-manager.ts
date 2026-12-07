@@ -92,6 +92,10 @@ export class SessionManager implements OnModuleDestroy {
     }
   }
 
+  private isCurrentSocket(id: string, sock: any): boolean {
+    return this.sessions.get(id)?.sock === sock;
+  }
+
   private async createSessionInternal(
     id: string,
     usePairingCode?: boolean,
@@ -186,6 +190,7 @@ export class SessionManager implements OnModuleDestroy {
       }
 
       sock.ev.on('creds.update', (creds) => {
+        if (!this.isCurrentSocket(id, sock)) return;
         try {
           saveCreds();
         } catch (error: any) {
@@ -210,6 +215,7 @@ export class SessionManager implements OnModuleDestroy {
       this.wrapSocketWithErrorHandling(id, sock);
 
       sock.ev.on('messages.upsert', async (m) => {
+        if (!this.isCurrentSocket(id, sock)) return;
         try {
           const toCache: { messageId: string; message: any }[] = [];
           if (m.messages) {
@@ -255,6 +261,7 @@ export class SessionManager implements OnModuleDestroy {
       });
       if (process.env.ENABLE_MESSAGE_RECEIPT === 'true') {
         sock.ev.on('messages.update', async (messageUpdates) => {
+          if (!this.isCurrentSocket(id, sock)) return;
           await this.handleDeliveryReceipts(messageUpdates);
         });
       }
