@@ -533,38 +533,42 @@ Generate ONLY the system prompt text, no explanations.`,
     }
 
     const now = new Date()
-    const recent = await this.prisma.auth_challenges.findFirst({
-      where: {
-        user_id: user.id,
-        purpose: COMPANY_DELETE_PURPOSE,
-        consumed_at: null,
-        created_at: { gte: new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS) },
-      },
-      select: { id: true },
-    })
-    if (recent) {
-      throw new ConflictException('Please wait before requesting another verification code')
-    }
-
-    await this.prisma.auth_challenges.updateMany({
-      where: {
-        user_id: user.id,
-        purpose: COMPANY_DELETE_PURPOSE,
-        consumed_at: null,
-      },
-      data: { consumed_at: now },
-    })
-
     const otp = createOtpCode()
-    const challenge = await this.prisma.auth_challenges.create({
-      data: {
-        user_id: user.id,
-        purpose: COMPANY_DELETE_PURPOSE,
-        code_hash: hashOtp(otp, this.configsService.otpHashSecret),
-        expires_at: new Date(now.getTime() + OTP_TTL_MS),
-        max_attempts: OTP_MAX_ATTEMPTS,
-      },
-      select: { id: true },
+    // Lock the owner row so concurrent resend requests share one cooldown.
+    const challenge = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${user.id} FOR UPDATE`
+      const recent = await tx.auth_challenges.findFirst({
+        where: {
+          user_id: user.id,
+          purpose: COMPANY_DELETE_PURPOSE,
+          consumed_at: null,
+          created_at: { gte: new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS) },
+        },
+        select: { id: true },
+      })
+      if (recent) {
+        throw new ConflictException('Please wait before requesting another verification code')
+      }
+
+      await tx.auth_challenges.updateMany({
+        where: {
+          user_id: user.id,
+          purpose: COMPANY_DELETE_PURPOSE,
+          consumed_at: null,
+        },
+        data: { consumed_at: now },
+      })
+
+      return tx.auth_challenges.create({
+        data: {
+          user_id: user.id,
+          purpose: COMPANY_DELETE_PURPOSE,
+          code_hash: hashOtp(otp, this.configsService!.otpHashSecret),
+          expires_at: new Date(now.getTime() + OTP_TTL_MS),
+          max_attempts: OTP_MAX_ATTEMPTS,
+        },
+        select: { id: true },
+      })
     })
 
     try {
