@@ -59,7 +59,7 @@ It must also contain the existing JWT signing keys, `chatPilot_API_KEY` and `ADM
 ## Tests performed and actual results
 
 - The previous Group 2 code checkpoint passed API Prisma generation, full Jest suite, API build, WB Jest suite/build and frontend build in CI run `47821367518`.
-- The new infrastructure CI job was added in commit `07ab490`; deployment atomicity/rollback changes were added in `979cafa`. CI validation for the current code head is pending at the time this record was written.
+- The infrastructure CI job, deployment preflight, health checks and atomic release/rollback script changes passed GitHub Actions run `47822399567`: API Prisma generation/Jest/build, WB Jest/build, frontend build, deployment shell syntax and Hostinger Compose configuration all succeeded.
 - No live Hostinger deployment, production secret update, migration, backup or restore was performed.
 
 ## Commit references
@@ -90,4 +90,4 @@ Continue on `cloud-work`. Close the CI validation checkpoint first. Then add non
 
 ## Completion status
 
-**Implemented:** partial. **Tested:** previous API/WB/frontend checks passed; new infrastructure CI pending. **Merged:** no. **Deployed:** no. **Production-verified:** no. Group 3 remains in progress.
+**Implemented:** partial. **Tested:** all four CI jobs passed in run `47822399567`, including infrastructure shell/Compose validation. **Merged:** no. **Deployed:** no. **Production-verified:** no. Staging, backup/restore, monitoring and rollback failure-injection remain open.
