@@ -23,6 +23,15 @@ describe('AI routing policy', () => {
     )
   })
 
+  it('uses the supported Cloudflare model for background discovery', () => {
+    const candidates = candidatesForWorkload(AiWorkload.BuyerFinder)
+    expect(candidates[0]).toEqual({
+      provider: 'cloudflare',
+      model: '@cf/qwen/qwen3.8-27b',
+      timeoutMs: 18_000,
+    })
+  })
+
   it('does not send audio transcription to a vision-only fallback', () => {
     expect(
       candidatesForWorkload(AiWorkload.Transcription).map(

@@ -8,7 +8,7 @@ import {
 // Cloudflare schema error 5006. Qwen 3.8 was verified end-to-end against the
 // production account and supports the same native tool workflow reliably.
 const CLOUDFLARE_CHAT = '@cf/qwen/qwen3.8-27b'
-const CLOUDFLARE_BACKGROUND = '@cf/qwen/qwen3-30b-a3b-fp8'
+const CLOUDFLARE_BACKGROUND = '@cf/qwen/qwen3.8-27b'
 const CLOUDFLARE_VISION = '@cf/qwen/qwen3.8-27b'
 const GROQ_CHAT = 'openai/gpt-oss-20b'
 const GROQ_BACKGROUND = 'qwen/qwen3.8-27b'
@@ -113,7 +113,6 @@ export function estimateCloudflareNeurons(
 ): number {
   const rates: Record<string, [number, number]> = {
     '@cf/openai/gpt-oss-20b': [18_182, 27_273],
-    '@cf/qwen/qwen3-30b-a3b-fp8': [4_625, 30_475],
     '@cf/qwen/qwen3.8-27b': [40_909, 290_909],
   }
   const [inputRate, outputRate] = rates[model] ?? [40_000, 120_000]
