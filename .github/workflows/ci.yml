@@ -180,11 +180,3 @@ jobs:
       - name: Block critical production dependency findings
         working-directory: ${{ matrix.directory }}
         run: npm audit --omit=dev --audit-level=critical
-      - name: Resolve compatible queue dashboard packages for branch review
-        if: github.head_ref == 'cloud-work' && matrix.directory == 'ChatPilot'
-        working-directory: ChatPilot
-        run: |
-          npm install --package-lock-only --ignore-scripts --save-exact @bull-board/api@6 @bull-board/express@6 @bull-board/nestjs@6
-          git diff --binary -- package.json package-lock.json > "$RUNNER_TEMP/dashboard.patch"
-          sha256sum "$RUNNER_TEMP/dashboard.patch"
-          gzip -c "$RUNNER_TEMP/dashboard.patch" | base64 -w 3000 | sed 's/^/LOCKPATCH /'
