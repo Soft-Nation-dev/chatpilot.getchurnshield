@@ -78,3 +78,22 @@ describe('Post comment access', () => {
     expect(result.items[1].text).toBeNull()
   })
 })
+
+describe('Property deletion permissions', () => {
+  const access = { assertAccess: jest.fn().mockResolvedValue(undefined) }
+  const properties = { remove: jest.fn().mockResolvedValue({ deleted: true }) }
+  const controller = new ContentController({} as any, access as any, properties as any, null as any, null as any, null as any)
+
+  beforeEach(() => jest.clearAllMocks())
+
+  it('denies the agent before any destruction', async () => {
+    await expect(controller.deleteProperty({ user: { role: 'agent' } }, 7, 4)).rejects.toThrow('Insufficient role')
+    expect(properties.remove).not.toHaveBeenCalled()
+  })
+  it.each(['manager', 'owner'])('allows an authorized %s in the owning tenant', async role => {
+    const user = { role }
+    await expect(controller.deleteProperty({ user }, 7, 4)).resolves.toEqual({ deleted: true })
+    expect(access.assertAccess).toHaveBeenCalledWith(user, 7)
+    expect(properties.remove).toHaveBeenCalledWith(7, 4)
+  })
+})

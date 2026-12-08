@@ -40,42 +40,12 @@ export class AiToolsService {
         }),
         execute: async ({ name }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'save_name',
-              parameters: {
-                name,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'save_name', contactId: contact.id, companyId: company.id })
             await this.contactService.updateField(contact, 'name', name)
-            this.logger.log('tool call finished', {
-              context: 'save_name',
-              parameters: {
-                name,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'success',
-            })
+            this.logger.log('tool call finished', { tool: 'save_name', contactId: contact.id, companyId: company.id })
             return 'success'
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'save_name',
-              parameters: {
-                name,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'failed',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'save_name', contactId: contact.id, companyId: company.id })
             return 'failed'
           }
         },
@@ -96,17 +66,7 @@ export class AiToolsService {
         }),
         execute: async ({ value, reason }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'set_needs_review',
-              parameters: {
-                value,
-                reason,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'set_needs_review', contactId: contact.id, companyId: company.id })
 
             const message = reason
               ? `This client needs assistance +${contact.phone}: ${reason}`
@@ -130,34 +90,11 @@ export class AiToolsService {
               )
             }
 
-            this.logger.log('tool call finished', {
-              context: 'set_needs_review',
-              parameters: {
-                value,
-                reason,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'success',
-            })
+            this.logger.log('tool call finished', { tool: 'set_needs_review', contactId: contact.id, companyId: company.id })
 
             return 'success'
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'set_needs_review',
-              parameters: {
-                value,
-                reason,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'failed to perform action',
-              error,
-            })
+            this.logger.error('tool call failed', { tool: 'set_needs_review', contactId: contact.id, companyId: company.id })
             return 'failed to perform action'
           }
         },
@@ -173,47 +110,17 @@ export class AiToolsService {
         }),
         execute: async ({ status }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'change_bot_status',
-              parameters: {
-                status,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'change_bot_status', contactId: contact.id, companyId: company.id })
 
             await this.contactService.updateContact(contact.id, {
               is_bot_activated: status,
             })
 
-            this.logger.log('tool call finished', {
-              context: 'change_bot_status',
-              parameters: {
-                status,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'success',
-            })
+            this.logger.log('tool call finished', { tool: 'change_bot_status', contactId: contact.id, companyId: company.id })
 
             return 'success'
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'change_bot_status',
-              parameters: {
-                status,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'failed to perform action',
-              error,
-            })
+            this.logger.error('tool call failed', { tool: 'change_bot_status', contactId: contact.id, companyId: company.id })
             return 'failed to perform action'
           }
         },
@@ -226,48 +133,18 @@ export class AiToolsService {
         }),
         execute: async ({ message }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'notify_company',
-              parameters: {
-                message,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'notify_company', contactId: contact.id, companyId: company.id })
 
             await this.contactService.sendMessageToCompany(
               contact,
               `${message}\n\n${contact.name ? `Client name: ${contact.name}` : ''}\nPhone: +${contact.phone}`,
             )
 
-            this.logger.log('tool call finished', {
-              context: 'notify_company',
-              parameters: {
-                message,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'success',
-            })
+            this.logger.log('tool call finished', { tool: 'notify_company', contactId: contact.id, companyId: company.id })
 
             return 'success'
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'notify_company',
-              parameters: {
-                message,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'failed to perform action',
-              error,
-            })
+            this.logger.error('tool call failed', { tool: 'notify_company', contactId: contact.id, companyId: company.id })
             return 'failed to perform action'
           }
         },
@@ -283,47 +160,17 @@ export class AiToolsService {
         }),
         execute: async ({ is_replies_activated }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'activate_replies',
-              parameters: {
-                is_replies_activated,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'activate_replies', contactId: contact.id, companyId: company.id })
 
             await this.contactService.updateContact(contact.id, {
               is_replies_activated,
             })
 
-            this.logger.log('tool call finished', {
-              context: 'activate_replies',
-              parameters: {
-                is_replies_activated,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'success',
-            })
+            this.logger.log('tool call finished', { tool: 'activate_replies', contactId: contact.id, companyId: company.id })
 
             return 'success'
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'activate_replies',
-              parameters: {
-                is_replies_activated,
-                contactId: contact.id,
-                contactPhone: contact.phone,
-                companyId: company.id,
-                companyPhone: company.phone,
-              },
-              result: 'failed to perform action',
-              error,
-            })
+            this.logger.error('tool call failed', { tool: 'activate_replies', contactId: contact.id, companyId: company.id })
             return 'failed to perform action'
           }
         },
@@ -342,15 +189,7 @@ export class AiToolsService {
         }),
         execute: async ({ startDate, endDate }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'get_available_slots',
-              parameters: {
-                startDate,
-                endDate,
-                contactId: contact.id,
-                companyId: company.id,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'get_available_slots', contactId: contact.id, companyId: company.id })
 
             const result = await this.calComService.getAvailableAppointments(
               company,
@@ -374,7 +213,7 @@ export class AiToolsService {
                 )
                 .catch(error =>
                   this.logger.warn(
-                    `Failed to notify company about calendar handoff: ${error?.message}`,
+                    'Failed to notify company about calendar handoff',
                   ),
                 )
               return JSON.stringify({
@@ -393,17 +232,11 @@ export class AiToolsService {
               slotStarts,
             )
 
-            this.logger.log('tool call finished', {
-              context: 'get_available_slots',
-              result: 'success',
-            })
+            this.logger.log('tool call finished', { tool: 'get_available_slots', contactId: contact.id, companyId: company.id })
 
             return JSON.stringify({ success: true, slots: result.slots })
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'get_available_slots',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'get_available_slots', contactId: contact.id, companyId: company.id })
             return 'Failed to fetch available slots. Please try again.'
           }
         },
@@ -427,16 +260,7 @@ export class AiToolsService {
         }),
         execute: async ({ date, name, email }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'book_appointment',
-              parameters: {
-                date,
-                name,
-                email,
-                contactId: contact.id,
-                companyId: company.id,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'book_appointment', contactId: contact.id, companyId: company.id })
 
             const result = await this.calComService.bookAppointment(
               company,
@@ -457,10 +281,7 @@ export class AiToolsService {
                 result.date || date,
               )
 
-              this.logger.log('tool call finished', {
-                context: 'book_appointment',
-                result: 'success',
-              })
+              this.logger.log('tool call finished', { tool: 'book_appointment', contactId: contact.id, companyId: company.id })
 
               return `Appointment booked successfully for ${result.date || date}.`
             }
@@ -480,7 +301,7 @@ export class AiToolsService {
               )
               .catch(error =>
                 this.logger.warn(
-                  `Failed to notify company about booking handoff: ${error?.message}`,
+                  'Failed to notify company about booking handoff',
                 ),
               )
             return JSON.stringify({
@@ -490,10 +311,7 @@ export class AiToolsService {
                 'Tell the customer the request is saved and the team will confirm it shortly. Do not ask for the same details again.',
             })
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'book_appointment',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'book_appointment', contactId: contact.id, companyId: company.id })
             return 'Failed to book appointment. Please try again.'
           }
         },
@@ -510,15 +328,7 @@ export class AiToolsService {
         }),
         execute: async ({ reason }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'cancel_appointment',
-              parameters: {
-                reason,
-                contactId: contact.id,
-                companyId: company.id,
-                appointmentId: contact.crm_appointment_id,
-              },
-            })
+            this.logger.log('tool call started', { tool: 'cancel_appointment', contactId: contact.id, companyId: company.id })
 
             if (!contact.crm_appointment_id) {
               return 'No existing appointment found to cancel.'
@@ -537,20 +347,14 @@ export class AiToolsService {
               })
               await this.conversationStateService.clearInspection(contact.id)
 
-              this.logger.log('tool call finished', {
-                context: 'cancel_appointment',
-                result: 'success',
-              })
+              this.logger.log('tool call finished', { tool: 'cancel_appointment', contactId: contact.id, companyId: company.id })
 
               return 'Appointment cancelled successfully.'
             }
 
             return `Cancellation failed: ${result.error}`
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'cancel_appointment',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'cancel_appointment', contactId: contact.id, companyId: company.id })
             return 'Failed to cancel appointment. Please try again.'
           }
         },
@@ -580,10 +384,7 @@ export class AiToolsService {
         }),
         execute: async ({ min, max, currency, raw }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'save_budget',
-              parameters: { min, max, currency, contactId: contact.id },
-            })
+            this.logger.log('tool call started', { tool: 'save_budget', contactId: contact.id, companyId: company.id })
             const result = await this.contactService.updateQualification(
               contact,
               {
@@ -593,16 +394,10 @@ export class AiToolsService {
                 budget_raw: raw,
               },
             )
-            this.logger.log('tool call finished', {
-              context: 'save_budget',
-              result,
-            })
+            this.logger.log('tool call finished', { tool: 'save_budget', contactId: contact.id, companyId: company.id })
             return result
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'save_budget',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'save_budget', contactId: contact.id, companyId: company.id })
             return 'failed'
           }
         },
@@ -655,10 +450,7 @@ export class AiToolsService {
           title_preference,
         }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'save_property_preference',
-              parameters: { property_type, location, contactId: contact.id },
-            })
+            this.logger.log('tool call started', { tool: 'save_property_preference', contactId: contact.id, companyId: company.id })
             const result = await this.contactService.updateQualification(
               contact,
               {
@@ -668,16 +460,10 @@ export class AiToolsService {
                 title_preference,
               },
             )
-            this.logger.log('tool call finished', {
-              context: 'save_property_preference',
-              result,
-            })
+            this.logger.log('tool call finished', { tool: 'save_property_preference', contactId: contact.id, companyId: company.id })
             return result
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'save_property_preference',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'save_property_preference', contactId: contact.id, companyId: company.id })
             return 'failed'
           }
         },
@@ -703,10 +489,7 @@ export class AiToolsService {
         }),
         execute: async ({ timeline, payment_plan }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'save_timeline',
-              parameters: { timeline, payment_plan, contactId: contact.id },
-            })
+            this.logger.log('tool call started', { tool: 'save_timeline', contactId: contact.id, companyId: company.id })
             const result = await this.contactService.updateQualification(
               contact,
               {
@@ -714,16 +497,10 @@ export class AiToolsService {
                 payment_plan,
               },
             )
-            this.logger.log('tool call finished', {
-              context: 'save_timeline',
-              result,
-            })
+            this.logger.log('tool call finished', { tool: 'save_timeline', contactId: contact.id, companyId: company.id })
             return result
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'save_timeline',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'save_timeline', contactId: contact.id, companyId: company.id })
             return 'failed'
           }
         },
@@ -739,24 +516,15 @@ export class AiToolsService {
         }),
         execute: async ({ notes }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'save_qualification_notes',
-              parameters: { contactId: contact.id },
-            })
+            this.logger.log('tool call started', { tool: 'save_qualification_notes', contactId: contact.id, companyId: company.id })
             const result = await this.contactService.appendQualificationNotes(
               contact,
               notes,
             )
-            this.logger.log('tool call finished', {
-              context: 'save_qualification_notes',
-              result,
-            })
+            this.logger.log('tool call finished', { tool: 'save_qualification_notes', contactId: contact.id, companyId: company.id })
             return result
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'save_qualification_notes',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'save_qualification_notes', contactId: contact.id, companyId: company.id })
             return 'failed'
           }
         },
@@ -776,10 +544,7 @@ export class AiToolsService {
         }),
         execute: async ({ stage, score }) => {
           try {
-            this.logger.log('tool call started', {
-              context: 'set_lead_stage',
-              parameters: { stage, score, contactId: contact.id },
-            })
+            this.logger.log('tool call started', { tool: 'set_lead_stage', contactId: contact.id, companyId: company.id })
             const result = await this.contactService.updateQualification(
               contact,
               {
@@ -803,16 +568,10 @@ export class AiToolsService {
               reason: `Lead stage updated to ${stage}`,
               actor: 'ai_tool',
             })
-            this.logger.log('tool call finished', {
-              context: 'set_lead_stage',
-              result,
-            })
+            this.logger.log('tool call finished', { tool: 'set_lead_stage', contactId: contact.id, companyId: company.id })
             return result
           } catch (error) {
-            this.logger.error('tool call failed', {
-              context: 'set_lead_stage',
-              error: error.message,
-            })
+            this.logger.error('tool call failed', { tool: 'set_lead_stage', contactId: contact.id, companyId: company.id })
             return 'failed'
           }
         },

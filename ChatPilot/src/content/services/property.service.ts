@@ -46,8 +46,10 @@ export class PropertyService {
   }
 
   async remove(companyId: number, propertyId: number) {
-    await this.detail(companyId, propertyId)
-    await this.prisma.properties.delete({ where: { id: propertyId } })
+    const deleted = await this.prisma.properties.deleteMany({
+      where: { id: propertyId, company_id: companyId },
+    })
+    if (deleted.count !== 1) throw new NotFoundException('Property not found')
     return { deleted: true }
   }
 

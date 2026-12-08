@@ -271,3 +271,5 @@ Run [47912740345](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/ac
 
 | 2026-12-07 | Group 4 durable queued-send acknowledgement | cloud-work | CI pending | Reserve outbound operations across retries and atomically record acknowledgements and history. Uncertain sends require reconciliation. |
 | 2026-12-07 | Group 10 dependency compatibility | Run 47912740345 | Prisma generation failed on mismatched CLI/client | Align Prisma versions per application, upgrade adm-zip and remove the unused direct gateway link-preview dependency. Revalidate builds and dependency audits. |
+
+| 2026-12-08 | Groups 1, 2 and 4 security and CI repair | cloud-work | Previous API run 47913751522 failed | Move the outbound claim into the queued-send path and let PrismaPg own its connection pool. Require manager/owner for property deletion, enforce tenant ID in the delete, and omit personal tool arguments from AI tool logs. |

@@ -133,6 +133,7 @@ export class ContentController {
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('propertyId', ParseIntPipe) propertyId: number,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     return this.propertyService.remove(companyId, propertyId)
   }

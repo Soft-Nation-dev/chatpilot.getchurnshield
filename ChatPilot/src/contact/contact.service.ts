@@ -94,17 +94,6 @@ export class ContactService {
 
   async sendMessageToCompany(contact: Contact, text: string): Promise<void> {
     const company = contact.companies
-    const identity = operationKey ? { contact_id: self.id, operation_key: operationKey } : null
-    if (identity) {
-      const claim = await this.prisma.outbound_send_receipts.createMany({ data: [identity], skipDuplicates: true })
-      if (claim.count === 0) {
-        const receipt = await this.prisma.outbound_send_receipts.findUniqueOrThrow({
-          where: { contact_id_operation_key: identity }, select: { wb_id: true },
-        })
-        if (receipt.wb_id) return
-        throw new ServiceUnavailableException('Prior WhatsApp send requires acknowledgement reconciliation')
-      }
-    }
     const wbId = await this._sendMessage(contact, Number(company.phone), text)
     if (!wbId) {
       throw new ServiceUnavailableException('WhatsApp did not confirm message acceptance')
@@ -198,6 +187,17 @@ export class ContactService {
       : ORIGINAL_MESSAGE_TYPE.TEXT
     const isFromLid = !self.phone && !!self.lid
     const sendNumber = self.phone ? Number(self.phone) : Number(self.lid)
+    const identity = operationKey ? { contact_id: self.id, operation_key: operationKey } : null
+    if (identity) {
+      const claim = await this.prisma.outbound_send_receipts.createMany({ data: [identity], skipDuplicates: true })
+      if (claim.count === 0) {
+        const receipt = await this.prisma.outbound_send_receipts.findUniqueOrThrow({
+          where: { contact_id_operation_key: identity }, select: { wb_id: true },
+        })
+        if (receipt.wb_id) return
+        throw new ServiceUnavailableException('Prior WhatsApp send requires acknowledgement reconciliation')
+      }
+    }
     const wbId = await this._sendMessage(
       self,
       sendNumber,
