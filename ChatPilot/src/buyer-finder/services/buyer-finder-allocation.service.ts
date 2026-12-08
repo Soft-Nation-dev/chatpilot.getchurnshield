@@ -54,18 +54,14 @@ export class BuyerFinderAllocationService {
         })
         if (!settings.length) return { candidate, allocations: [] }
 
+        // Exclusivity is global for the candidate, including prior allocations
+        // to companies whose settings have since changed.
         const existing = await tx.buyer_finder_allocations.findMany({
-          where: {
-            candidate_id: candidate.id,
-            company_id: { in: settings.map(row => row.company_id) },
-          },
+          where: { candidate_id: candidate.id },
           select: { company_id: true },
         })
-        const existingCompanyIds = new Set(existing.map(row => row.company_id))
-        const available = settings.filter(
-          setting => !existingCompanyIds.has(setting.company_id),
-        )
-        if (!available.length) return { candidate, allocations: [] }
+        if (existing.length) return { candidate, allocations: [] }
+        const available = settings
 
         const counts = await tx.buyer_finder_allocations.groupBy({
           by: ['company_id'],
@@ -81,12 +77,7 @@ export class BuyerFinderAllocationService {
             (byCompany.get(b.company_id) || 0)
           return countDifference || a.company_id - b.company_id
         })
-        const maximumRecipients = sourceCompanyId
-          ? 1
-          : Math.min(
-              2,
-              Math.max(1, ...ordered.map(row => row.exclusivity_limit)),
-            )
+        const maximumRecipients = 1
 
         const allocations: Array<{
           id: number

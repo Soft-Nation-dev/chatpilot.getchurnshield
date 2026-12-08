@@ -23,6 +23,8 @@ const appConfig = registerAs(ConfigKey.App, () => ({
   chatPilotApiKey: process.env.chatPilot_API_KEY,
   jwtSecret: process.env.JWT_SECRET,
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET,
+  otpHashSecret: process.env.OTP_HASH_SECRET,
+  otpDeliveryCompanyId: Number(process.env.OTP_DELIVERY_COMPANY_ID) || 1,
   wbBaseUrl: process.env.WB_BASE_URL,
 }))
 

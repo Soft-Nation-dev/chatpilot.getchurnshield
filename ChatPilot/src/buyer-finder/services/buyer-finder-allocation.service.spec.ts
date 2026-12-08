@@ -69,5 +69,12 @@ describe('BuyerFinderAllocationService', () => {
         entityId: 55,
       }),
     )
+    tx.buyer_finder_allocations.findMany.mockResolvedValue([{ company_id: 99 }])
+    expect(await service.allocate(19)).toBe(0)
+    expect(tx.buyer_finder_allocations.findMany).toHaveBeenLastCalledWith({
+      where: { candidate_id: 19 },
+      select: { company_id: true },
+    })
+    expect(tx.buyer_finder_allocations.create).toHaveBeenCalledTimes(1)
   })
 })

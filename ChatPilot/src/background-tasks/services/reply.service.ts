@@ -60,10 +60,11 @@ export class ReplyService {
         `Job ID: ${job.id}, State: active, Timestamp: ${job.processedOn}`,
       )
     })
+    let totalRemovedJobs = 0
     for (const job of activeJobs) {
-      await this.replyQueue.remove(job.id)
+      if (job.id && await this.replyQueue.remove(job.id)) totalRemovedJobs++
     }
-    return { totalRemovedJobs: activeJobs.length, jobs: activeJobs }
+    return { totalRemovedJobs, jobs: activeJobs }
   }
 
   async removeStuckJob(jobId: string) {

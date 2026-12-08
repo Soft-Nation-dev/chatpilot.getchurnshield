@@ -11,6 +11,7 @@ describe('ContentPublisherService media publication', () => {
           caption: 'New property', hashtags: '#property', image_urls: imageUrl,
           fb_post_id: null, ig_post_id: null, published_at: null,
         }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn().mockResolvedValue({}),
       },
       social_accounts: {
@@ -31,6 +32,14 @@ describe('ContentPublisherService media publication', () => {
     return { service, prisma, graph }
   }
 
+  it('skips provider and media writes when another worker claimed the post', async () => {
+    const { service, prisma, graph } = buildService({ success: true })
+    prisma.content_posts.updateMany.mockResolvedValue({ count: 0 })
+    await expect(service.publish(4)).resolves.toBe('already_processing')
+    expect(graph.publishPagePost).not.toHaveBeenCalled()
+    expect(prisma.company_assets.update).not.toHaveBeenCalled()
+  })
+
   it('publishes the media asset only as the explicit content publishing operation succeeds', async () => {
     const { service, prisma, graph } = buildService({ success: true, data: { post_id: 'facebook-post-1' } })
     await expect(service.publish(4)).resolves.toBe('published')
@@ -41,6 +50,10 @@ describe('ContentPublisherService media publication', () => {
     expect(prisma.content_posts.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'published' }),
     }))
+    expect(prisma.content_posts.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 4 },
+      data: { fb_post_id: 'facebook-post-1' },
+    })
   })
 
   it('returns assets to private when no platform publishes them', async () => {

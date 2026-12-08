@@ -180,16 +180,16 @@ export class BuyerFinderConnectedSourceService {
 
   async fetchComments(account: any, postExternalId: string) {
     const social = await this.socialAccount(account)
-    if (!social) return []
+    if (!social) return { rows: [], succeeded: false }
     const token = this.token(social, account.id)
-    if (!token) return []
+    if (!token) return { rows: [], succeeded: false }
     const isInstagram = account.platform === 'instagram'
     const fields = isInstagram
       ? 'id,text,timestamp,username,from{id,username}'
       : 'id,message,created_time,from{id,name},permalink_url'
 
     const limit = this.limit('BUYER_FINDER_MAX_COMMENTS_PER_POST', 50)
-    const result = await this.getRows(
+    return this.getRows(
       account,
       social,
       `${postExternalId}/comments`,
@@ -200,7 +200,6 @@ export class BuyerFinderConnectedSourceService {
       },
       limit,
     )
-    return result.rows
   }
 
   private async getRows(
@@ -258,9 +257,9 @@ export class BuyerFinderConnectedSourceService {
   }
 
   private async socialAccount(account: any) {
-    if (!account.social_account_id) return null
-    const social = await this.prisma.social_accounts.findUnique({
-      where: { id: account.social_account_id },
+    if (!account.social_account_id || !account.company_id) return null
+    const social = await this.prisma.social_accounts.findFirst({
+      where: { id: account.social_account_id, company_id: account.company_id, platform: account.platform },
     })
     if (!social?.is_active) return null
     if (

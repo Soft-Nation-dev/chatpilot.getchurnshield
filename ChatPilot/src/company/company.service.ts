@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
   ConflictException,
+  UnauthorizedException,
 } from '@nestjs/common'
 import { PrismaService } from 'src/prisma/prisma.service'
 import { ConfigsService } from 'src/config/config.service'
@@ -34,8 +35,12 @@ import AdmZip from 'adm-zip'
 import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
 import { BackgroundQueue } from 'src/utils/constants/background.constants'
+import { createOtpCode, hashOtp, verifyOtpHash } from 'src/common/otp'
 
-const OTP_TTL_MS = 60 * 1000
+const OTP_TTL_MS = 5 * 60 * 1000
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000
+const OTP_MAX_ATTEMPTS = 5
+const COMPANY_DELETE_PURPOSE = 'company_delete'
 const MAX_PDF_BYTES = 60 * 1024 * 1024
 const execFileAsync = promisify(execFile)
 
@@ -514,72 +519,141 @@ Generate ONLY the system prompt text, no explanations.`,
   async sendDeleteOtp(companyId: number) {
     const company = await this.findById(companyId)
     if (!company) throw new UnprocessableEntityException('Company not found')
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString()
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS)
+    if (!this.configsService) {
+      throw new ServiceUnavailableException('OTP delivery is not configured')
+    }
 
     const user = await this.prisma.users.findFirst({
-      where: { company_id: companyId },
+      where: { company_id: companyId, role: 'owner', status: 'active' },
+      orderBy: { created_at: 'asc' },
+      select: { id: true, phone: true },
     })
     if (!user) {
-      throw new UnprocessableEntityException('No user found for this company')
+      throw new UnprocessableEntityException('No active owner found for this company')
     }
 
-    await this.prisma.users.update({
-      where: { id: user.id },
-      data: { otp_code: otp, otp_expires_at: expiresAt },
+    const now = new Date()
+    const otp = createOtpCode()
+    // Lock the owner row so concurrent resend requests share one cooldown.
+    const challenge = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${user.id} FOR UPDATE`
+      const recent = await tx.auth_challenges.findFirst({
+        where: {
+          user_id: user.id,
+          purpose: COMPANY_DELETE_PURPOSE,
+          consumed_at: null,
+          created_at: { gte: new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS) },
+        },
+        select: { id: true },
+      })
+      if (recent) {
+        throw new ConflictException('Please wait before requesting another verification code')
+      }
+
+      await tx.auth_challenges.updateMany({
+        where: {
+          user_id: user.id,
+          purpose: COMPANY_DELETE_PURPOSE,
+          consumed_at: null,
+        },
+        data: { consumed_at: now },
+      })
+
+      return tx.auth_challenges.create({
+        data: {
+          user_id: user.id,
+          purpose: COMPANY_DELETE_PURPOSE,
+          code_hash: hashOtp(otp, this.configsService!.otpHashSecret),
+          expires_at: new Date(now.getTime() + OTP_TTL_MS),
+          max_attempts: OTP_MAX_ATTEMPTS,
+        },
+        select: { id: true },
+      })
     })
 
-    const otpCompany = await this.findById(1)
-    if (otpCompany) {
-      await this.whatsBaileyService.sendMessage(
-        otpCompany,
-        Number(user.phone),
-        `Your ChatPilot delete verification code is: *${otp}*\n\nThis code expires in 1 minute. Do not share it with anyone.`,
+    try {
+      const deliveryCompany = await this.findById(
+        this.configsService.otpDeliveryCompanyId,
       )
-    } else {
-      throw new UnprocessableEntityException('OTP service unavailable')
+      if (!deliveryCompany) throw new Error('OTP delivery is not configured')
+      await this.whatsBaileyService.sendMessage(
+        deliveryCompany,
+        Number(user.phone),
+        `Your ChatPilot company deletion code is: *${otp}*\n\nThis code expires in 5 minutes. Do not share it with anyone.`,
+      )
+    } catch {
+      await this.prisma.auth_challenges.updateMany({
+        where: { id: challenge.id, consumed_at: null },
+        data: { consumed_at: new Date() },
+      })
+      throw new ServiceUnavailableException('OTP delivery is temporarily unavailable')
     }
 
-    return { success: true, message: 'OTP sent to your WhatsApp' }
+    return { success: true, message: 'OTP sent to the company owner WhatsApp number' }
   }
 
   async deleteCompany(companyId: number, otp: string) {
     const company = await this.findById(companyId)
     if (!company) throw new UnprocessableEntityException('Company not found')
+    if (!this.configsService) {
+      throw new ServiceUnavailableException('OTP verification is not configured')
+    }
 
-    // Verify OTP
     const user = await this.prisma.users.findFirst({
-      where: { company_id: companyId },
-      select: { id: true, otp_code: true, otp_expires_at: true },
+      where: { company_id: companyId, role: 'owner', status: 'active' },
+      orderBy: { created_at: 'asc' },
+      select: { id: true },
     })
-    if (!user) {
-      throw new UnprocessableEntityException('No user found for this company')
+    if (!user) throw new UnauthorizedException('Invalid or expired OTP')
+
+    const now = new Date()
+    const challenge = await this.prisma.auth_challenges.findFirst({
+      where: {
+        user_id: user.id,
+        purpose: COMPANY_DELETE_PURPOSE,
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      orderBy: { created_at: 'desc' },
+    })
+    if (!challenge) throw new UnauthorizedException('Invalid or expired OTP')
+
+    if (!verifyOtpHash(otp, challenge.code_hash, this.configsService.otpHashSecret)) {
+      await this.prisma.auth_challenges.updateMany({
+        where: {
+          id: challenge.id,
+          consumed_at: null,
+          attempts: { lt: OTP_MAX_ATTEMPTS },
+        },
+        data: { attempts: { increment: 1 } },
+      })
+      throw new UnauthorizedException('Invalid or expired OTP')
     }
 
-    if (
-      !user.otp_code ||
-      !user.otp_expires_at ||
-      user.otp_code !== otp ||
-      user.otp_expires_at < new Date()
-    ) {
-      throw new UnprocessableEntityException('Invalid or expired OTP')
-    }
-
-    // Clear OTP
-    await this.prisma.users.update({
-      where: { id: user.id },
-      data: { otp_code: null, otp_expires_at: null },
+    // Consume conditionally before destructive work; a replay cannot delete twice.
+    const consumed = await this.prisma.auth_challenges.updateMany({
+      where: {
+        id: challenge.id,
+        user_id: user.id,
+        purpose: COMPANY_DELETE_PURPOSE,
+        code_hash: challenge.code_hash,
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      data: { consumed_at: now },
     })
+    if (consumed.count !== 1) {
+      throw new UnauthorizedException('Invalid or expired OTP')
+    }
 
     if (company.session_id) {
       try {
         await this.whatsBaileyService.removeSession(company)
-      } catch (e) {
-        this.logger.warn(
-          'Failed to remove WhatsApp session during company deletion',
-          e?.message,
-        )
+      } catch {
+        // Do not log session credentials or provider payloads.
+        this.logger.warn('WhatsApp session cleanup failed during company deletion')
       }
     }
 

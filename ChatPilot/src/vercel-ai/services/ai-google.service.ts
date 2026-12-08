@@ -25,6 +25,7 @@ export class AiGoogleService {
     contact: Contact,
     chatHistory: AiChatMessage[],
     conversationStateContext: string = '',
+    inboundMessageId?: number,
   ): Promise<{
     text: string
     usage: LanguageModelUsage
@@ -46,10 +47,8 @@ export class AiGoogleService {
         context: 'processMessage',
         parameters: {
           contactId: contact.id,
-          contactPhone: contact.phone,
           companyId: contact.companies.id,
-          companyPhone: contact.companies.phone,
-          chatHistoryLength: chatHistory,
+          chatHistoryLength: chatHistory.length,
           assistantId: company.assistant_id,
           assistantModel: 'routed',
         },
@@ -89,6 +88,7 @@ export class AiGoogleService {
         routingKey: `contact:${contact.id}`,
         system: systemPrompt,
         tools: assistant.tools,
+        inboundMessageId,
         temperature: Math.min(
           0.45,
           Math.max(0.25, assistant.temperature ?? 0.3),
@@ -101,16 +101,13 @@ export class AiGoogleService {
         context: 'processMessage',
         parameters: {
           contactId: contact.id,
-          contactPhone: contact.phone,
           companyId: contact.companies.id,
-          companyPhone: contact.companies.phone,
-          chatHistoryLength: chatHistory,
+          chatHistoryLength: chatHistory.length,
           assistantId: company.assistant_id,
           assistantModel: result.model,
           provider: result.provider,
           fallbackIndex: result.fallbackIndex,
         },
-        result: result.text,
       })
       return {
         text: result.text,
@@ -123,14 +120,11 @@ export class AiGoogleService {
         context: 'processMessage',
         parameters: {
           contactId: contact.id,
-          contactPhone: contact.phone,
           companyId: contact.companies.id,
-          companyPhone: contact.companies.phone,
           chatHistoryLength: chatHistory.length,
           assistantId: company.assistant_id,
           assistantModel: 'routed',
         },
-        err: error,
       })
 
       // Return a meaningful error response instead of undefined
@@ -176,13 +170,8 @@ export class AiGoogleService {
           provider: result.provider,
           model: result.model,
           contactId: contact?.id,
-          contactPhone: contact?.phone,
           companyId: contact?.companies?.id,
-          companyPhone: contact?.companies?.phone,
-          prompt: prompt,
-          systemPrompt: systemPrompt,
         },
-        result: result.text,
       })
       return {
         text: result.text,
@@ -197,18 +186,13 @@ export class AiGoogleService {
           provider: 'routed',
           model: 'automatic',
           contactId: contact?.id,
-          contactPhone: contact?.phone,
           companyId: contact?.companies?.id,
-          companyPhone: contact?.companies?.phone,
-          prompt: prompt,
-          systemPrompt: systemPrompt,
         },
-        error: error,
       })
 
       // Return a meaningful error response instead of undefined
       throw new Error(
-        `Failed to process message with Google AI: ${error.message}`,
+        'Failed to process message with AI',
       )
     }
   }

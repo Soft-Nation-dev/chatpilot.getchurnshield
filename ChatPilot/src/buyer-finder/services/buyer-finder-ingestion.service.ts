@@ -173,7 +173,17 @@ export class BuyerFinderIngestionService {
       },
       orderBy: [{ last_scanned_at: 'asc' }, { id: 'asc' }],
     })
-    const commentIds: number[] = []
+    // A prior scan may have committed its checkpoint before Redis accepted the jobs.
+    const pending = await this.prisma.buyer_finder_comments.findMany({
+      where: {
+        status: 'pending',
+        post: { account_id: { in: accounts.map(account => account.id) } },
+      },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+      take: 250,
+      select: { id: true },
+    })
+    const commentIds = pending.map(comment => comment.id)
     let posts = 0
     let backfilledAccounts = 0
     let revisitedPosts = 0
@@ -258,6 +268,7 @@ export class BuyerFinderIngestionService {
         revisitedPosts += 1
       }
 
+      let commentsComplete = true
       for (const { post, rawExternalId } of commentTargets.values()) {
         if (post.context_status !== 'ready') {
           await this.enrichPostContext(post.id)
@@ -266,7 +277,7 @@ export class BuyerFinderIngestionService {
           url: post.post_url,
           externalId: rawExternalId,
         })
-        for (const raw of comments) {
+        for (const raw of comments.rows) {
           const value = this.normalizeComment(raw, account.platform)
           if (!value) continue
           if (value.authorExternalId === account.external_id) continue
@@ -304,12 +315,16 @@ export class BuyerFinderIngestionService {
           })
           if (saved.status === 'pending') commentIds.push(saved.id)
         }
+        if (!comments.succeeded) {
+          commentsComplete = false
+          continue
+        }
         await this.prisma.buyer_finder_posts.update({
           where: { id: post.id },
           data: { last_comments_scan_at: new Date() },
         })
       }
-      if (fetched.succeeded) {
+      if (fetched.succeeded && commentsComplete) {
         await this.prisma.buyer_finder_accounts.update({
           where: { id: account.id },
           data: {
@@ -533,14 +548,14 @@ export class BuyerFinderIngestionService {
         resultsType: 'comments',
         resultsLimit: scraperConfig.apify.buyerFinderMaxCommentsPerPost,
         isNewestComments: true,
-      })
+      }).then(rows => ({ rows, succeeded: true }))
     }
     return runActor<JsonRow>(scraperConfig.apify.fbCommentsActor, {
       startUrls: [{ url: post.url }],
       resultsLimit: scraperConfig.apify.buyerFinderMaxCommentsPerPost,
       onlyCommentsNewerThan: '2 days',
       includeNestedComments: false,
-    })
+    }).then(rows => ({ rows, succeeded: true }))
   }
 
   private normalizePost(row: JsonRow, platform: string, since: Date) {

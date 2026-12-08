@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateCompanyDto } from '../company/dto/create-company.dto'
 import { companies, contacts, messages, Prisma } from '@prisma/client'
@@ -94,7 +94,10 @@ export class ContactService {
 
   async sendMessageToCompany(contact: Contact, text: string): Promise<void> {
     const company = contact.companies
-    await this._sendMessage(contact, Number(company.phone), text)
+    const wbId = await this._sendMessage(contact, Number(company.phone), text)
+    if (!wbId) {
+      throw new ServiceUnavailableException('WhatsApp did not confirm message acceptance')
+    }
   }
 
   async archiveContact(contactId: number) {
@@ -177,12 +180,24 @@ export class ContactService {
     mediaUrl?: string,
     authorType: AUTHOR_TYPE = AUTHOR_TYPE.BOT,
     source?: string,
+    operationKey?: string,
   ): Promise<void> {
     const originalMessageType = mediaUrl
       ? ORIGINAL_MESSAGE_TYPE.IMAGE
       : ORIGINAL_MESSAGE_TYPE.TEXT
     const isFromLid = !self.phone && !!self.lid
     const sendNumber = self.phone ? Number(self.phone) : Number(self.lid)
+    const identity = operationKey ? { contact_id: self.id, operation_key: operationKey } : null
+    if (identity) {
+      const claim = await this.prisma.outbound_send_receipts.createMany({ data: [identity], skipDuplicates: true })
+      if (claim.count === 0) {
+        const receipt = await this.prisma.outbound_send_receipts.findUniqueOrThrow({
+          where: { contact_id_operation_key: identity }, select: { wb_id: true },
+        })
+        if (receipt.wb_id) return
+        throw new ServiceUnavailableException('Prior WhatsApp send requires acknowledgement reconciliation')
+      }
+    }
     const wbId = await this._sendMessage(
       self,
       sendNumber,
@@ -190,15 +205,22 @@ export class ContactService {
       mediaUrl,
       isFromLid,
     )
-    await this.saveOutgoingMessage(
-      self,
-      text,
-      mediaUrl,
-      authorType,
-      originalMessageType,
-      wbId,
-      source === 'ai_fallback',
+    if (!wbId) {
+      throw new ServiceUnavailableException('WhatsApp did not confirm message acceptance')
+    }
+    const store = (db: Pick<Prisma.TransactionClient, 'messages'>) => this.saveOutgoingMessage(
+      self, text, mediaUrl, authorType, originalMessageType, wbId, source === 'ai_fallback', db,
     )
+    if (identity) {
+      await this.prisma.$transaction(async tx => {
+        await store(tx)
+        await tx.outbound_send_receipts.update({
+          where: { contact_id_operation_key: identity }, data: { wb_id: wbId },
+        })
+      })
+    } else {
+      await store(this.prisma)
+    }
   }
 
   async saveOutgoingMessage(
@@ -211,8 +233,10 @@ export class ContactService {
     originalMessageType: ORIGINAL_MESSAGE_TYPE = ORIGINAL_MESSAGE_TYPE.TEXT,
     wbId: string | null = null,
     excludeFromAi: boolean = false,
+    db: Pick<Prisma.TransactionClient, 'messages'> = this.prisma,
   ): Promise<void> {
-    await this.prisma.messages.create({
+    await db.messages.create({
+      select: { id: true },
       data: {
         contact_id: self.id,
         message: encryptMessage(text),
@@ -222,6 +246,8 @@ export class ContactService {
         processed: authorType === AUTHOR_TYPE.BOT ? true : false,
         original_message_type: originalMessageType,
         wb_id: wbId,
+        delivery_status: wbId ? 'sent' : null,
+        delivery_updated_at: wbId ? new Date() : null,
         exclude_from_ai: excludeFromAi,
       },
     })
@@ -621,10 +647,32 @@ export class ContactService {
     // markUnread not supported in WhatsApp Bailey
   }
 
-  async markOutgoingMessageRead(wbId: string) {
+  async markOutgoingMessageStatus(
+    sessionId: string,
+    wbId: string,
+    status: 'sent' | 'delivered' | 'read',
+  ) {
+    const previousStatuses =
+      status === 'read'
+        ? [null, 'sent', 'delivered']
+        : status === 'delivered'
+          ? [null, 'sent']
+          : [null]
     return this.prisma.messages.updateMany({
-      where: { wb_id: wbId },
-      data: { is_read: true },
+      where: {
+        wb_id: wbId,
+        contacts: { companies: { session_id: sessionId } },
+        author_type: { in: [AUTHOR_TYPE.BOT, AUTHOR_TYPE.USER_WHATSAPP] },
+        OR: previousStatuses.map(value =>
+          value === null ? { delivery_status: null } : { delivery_status: value },
+        ),
+      },
+      data: {
+        delivery_status: status,
+        delivery_updated_at: new Date(),
+        ...(status === 'read' ? { is_read: true } : {}),
+      },
     })
   }
+
 }

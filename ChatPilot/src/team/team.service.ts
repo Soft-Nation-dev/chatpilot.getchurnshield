@@ -1,10 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
+import { digestInvitation } from '../common/invitation'
 import { randomBytes } from 'node:crypto'
 import * as bcrypt from 'bcrypt'
 import { PrismaService } from 'src/prisma/prisma.service'
@@ -75,7 +78,7 @@ export class TeamService {
         status: 'invited',
         can_view_contact_phone: false,
         invited_by: actorId,
-        invite_token: token,
+        invite_token: digestInvitation(token),
         invite_expires_at: expiresAt,
       },
       select: TEAM_SELECT,
@@ -96,23 +99,29 @@ export class TeamService {
     userId: number,
     dto: UpdateRoleDto,
   ) {
-    const target = await this.requireMember(companyId, userId)
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.lockForOwnerChange(tx, companyId, actorId)
+      const target = await this.requireMember(companyId, userId, tx)
 
-    if (target.role === 'owner' && dto.role !== 'owner') {
-      await this.assertNotLastOwner(companyId, userId)
-    }
+      if (target.role === 'owner' && dto.role !== 'owner') {
+        await this.assertNotLastOwner(companyId, userId, tx)
+      }
 
-    const updated = await this.prisma.users.update({
-      where: { id: userId },
-      data: {
-        role: dto.role,
-        ...(dto.can_view_contact_phone !== undefined
-          ? { can_view_contact_phone: dto.can_view_contact_phone }
-          : dto.role === 'agent' && target.role !== 'agent'
-            ? { can_view_contact_phone: false }
+      return tx.users.update({
+        where: { id: userId, company_id: companyId },
+        data: {
+          role: dto.role,
+          ...(target.role !== dto.role || (dto.can_view_contact_phone !== undefined && dto.can_view_contact_phone !== target.can_view_contact_phone)
+            ? { token_version: { increment: 1 }, refresh_token_hash: null }
             : {}),
-      },
-      select: TEAM_SELECT,
+          ...(dto.can_view_contact_phone !== undefined
+            ? { can_view_contact_phone: dto.can_view_contact_phone }
+            : dto.role === 'agent' && target.role !== 'agent'
+              ? { can_view_contact_phone: false }
+              : {}),
+        },
+        select: TEAM_SELECT,
+      })
     })
 
     await this.audit(companyId, actorId, 'team.role_changed', 'user', userId, {
@@ -127,21 +136,25 @@ export class TeamService {
       throw new BadRequestException('You cannot revoke your own access')
     }
 
-    const target = await this.requireMember(companyId, userId)
-    if (target.role === 'owner') {
-      await this.assertNotLastOwner(companyId, userId)
-    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.lockForOwnerChange(tx, companyId, actorId)
+      const target = await this.requireMember(companyId, userId, tx)
+      if (target.role === 'owner') {
+        await this.assertNotLastOwner(companyId, userId, tx)
+      }
 
-    const updated = await this.prisma.users.update({
-      where: { id: userId },
-      data: {
-        status: 'revoked',
-        revoked_at: new Date(),
-        token_version: { increment: 1 },
-        invite_token: null,
-        invite_expires_at: null,
-      },
-      select: TEAM_SELECT,
+      return tx.users.update({
+        where: { id: userId, company_id: companyId },
+        data: {
+          status: 'revoked',
+          revoked_at: new Date(),
+          token_version: { increment: 1 },
+          refresh_token_hash: null,
+          invite_token: null,
+          invite_expires_at: null,
+        },
+        select: TEAM_SELECT,
+      })
     })
 
     await this.audit(companyId, actorId, 'team.revoked', 'user', userId, null)
@@ -150,12 +163,18 @@ export class TeamService {
   }
 
   async restore(companyId: number, actorId: number, userId: number) {
-    await this.requireMember(companyId, userId)
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.lockForOwnerChange(tx, companyId, actorId)
+      const target = await this.requireMember(companyId, userId, tx)
+      if (target.status !== 'revoked') {
+        throw new BadRequestException('Only revoked members can be restored')
+      }
 
-    const updated = await this.prisma.users.update({
-      where: { id: userId },
-      data: { status: 'active', revoked_at: null },
-      select: TEAM_SELECT,
+      return tx.users.update({
+        where: { id: userId, company_id: companyId },
+        data: { status: 'active', revoked_at: null },
+        select: TEAM_SELECT,
+      })
     })
 
     await this.audit(companyId, actorId, 'team.restored', 'user', userId, null)
@@ -187,8 +206,17 @@ export class TeamService {
     }
   }
 
-  private async requireMember(companyId: number, userId: number) {
-    const target = await this.prisma.users.findFirst({
+  private async lockForOwnerChange(tx: Prisma.TransactionClient, companyId: number, actorId: number) {
+    await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`
+    const owner = await tx.users.findFirst({
+      where: { id: actorId, company_id: companyId, role: 'owner', status: 'active' },
+      select: { id: true },
+    })
+    if (!owner) throw new ForbiddenException('An active workspace owner is required')
+  }
+
+  private async requireMember(companyId: number, userId: number, tx: Prisma.TransactionClient) {
+    const target = await tx.users.findFirst({
       where: { id: userId, company_id: companyId },
       select: { id: true, role: true, status: true, can_view_contact_phone: true },
     })
@@ -200,8 +228,8 @@ export class TeamService {
     return target
   }
 
-  private async assertNotLastOwner(companyId: number, userId: number) {
-    const owners = await this.prisma.users.count({
+  private async assertNotLastOwner(companyId: number, userId: number, tx: Prisma.TransactionClient) {
+    const owners = await tx.users.count({
       where: {
         company_id: companyId,
         role: 'owner',

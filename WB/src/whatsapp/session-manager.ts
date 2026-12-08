@@ -9,7 +9,7 @@ import type { WASocket } from '@whiskeysockets/baileys';
 // Runtime values are loaded dynamically per session (Baileys v7 is ESM-only).
 import * as qrcode from 'qrcode';
 import axios from 'axios';
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import pino from 'pino';
 import { createPrismaAuthState } from './helpers/prisma-auth-state';
 import { StorageService } from './storage-service';
@@ -21,6 +21,7 @@ type Session = {
   pairingCode?: string;
   connectionStatus?: string;
   lastDisconnectError?: any;
+  flushAuthState?: () => Promise<void>;
 };
 
 export const isDirectWhatsAppChat = (remoteJid?: string | null): boolean =>
@@ -29,12 +30,15 @@ export const isDirectWhatsAppChat = (remoteJid?: string | null): boolean =>
   );
 
 @Injectable()
-export class SessionManager {
+export class SessionManager implements OnModuleDestroy {
   private sessions: Map<string, Session> = new Map();
   private qrCodes = new Map<string, string>();
   private pairingCodes = new Map<string, string>();
   private reconnectionAttempts = new Map<string, number>();
+  private reconnectTimers = new Map<string, NodeJS.Timeout>();
+  private sessionCreationPromises = new Map<string, Promise<Session>>();
   private messageStores = new Map<string, Map<string, any>>();
+  private shuttingDown = false;
   private readonly maxReconnectionAttempts = 5;
   private readonly MESSAGE_STORE_LIMIT = 5000;
   // Baileys-compatible pino logger. Level driven by env (default 'info').
@@ -64,13 +68,48 @@ export class SessionManager {
     usePairingCode?: boolean,
     phoneNumber?: string,
   ): Promise<Session> {
+    if (this.shuttingDown) throw new Error('Session manager is shutting down');
+    const pending = this.sessionCreationPromises.get(id)
+    if (pending) return pending
+
+    const current = this.sessions.get(id)
+    if (current && current.connectionStatus !== 'close') return current
+    if (current) {
+      try {
+        ;(current.sock as any).end(undefined)
+      } catch {
+        // The previous socket is already closed; continue with one replacement.
+      }
+      this.sessions.delete(id)
+    }
+
+    const creation = this.createSessionInternal(id, usePairingCode, phoneNumber)
+    this.sessionCreationPromises.set(id, creation)
+    try {
+      return await creation
+    } finally {
+      if (this.sessionCreationPromises.get(id) === creation) {
+        this.sessionCreationPromises.delete(id)
+      }
+    }
+  }
+
+  private isCurrentSocket(id: string, sock: any): boolean {
+    return !this.shuttingDown && this.sessions.get(id)?.sock === sock;
+  }
+
+  private async createSessionInternal(
+    id: string,
+    usePairingCode?: boolean,
+    phoneNumber?: string,
+  ): Promise<Session> {
     try {
       this.logger.info(`[${id}] Creating WhatsApp session${usePairingCode ? ' with pairing code' : ''}...`);
       // Baileys v7 is ESM-only — loaded via cached dynamic import (see getBaileys()).
       const baileys = await this.getBaileys();
       const makeWASocket = baileys.default?.makeWASocket || baileys.makeWASocket || baileys.default;
       const { fetchLatestWaWebVersion } = baileys;
-      const { state, saveCreds } = await createPrismaAuthState(id, this.prisma);
+      const { state, saveCreds, flush } = await createPrismaAuthState(id, this.prisma);
       const { version, isLatest } = await fetchLatestWaWebVersion({});
 
       // Initialize message store for retry support
@@ -136,24 +175,8 @@ export class SessionManager {
         },
       });
 
-      // Request pairing code from WhatsApp if requested
-      if (usePairingCode && phoneNumber) {
-        try {
-          const cleanPhoneNumber = phoneNumber.replace(/\D/g, '');
-          await new Promise(resolve => setTimeout(resolve, 2000));
-          this.logger.info(`[${id}] Requesting pairing code for phone number: ${cleanPhoneNumber}`);
-          const pairingCode = await sock.requestPairingCode(cleanPhoneNumber);
-          this.pairingCodes.set(id, pairingCode);
-          this.logger.info(`[${id}] Pairing code received: ${pairingCode}`);
-        } catch (error: any) {
-          this.logger.error(`[${id}] Error requesting pairing code:`, error?.message || 'Unknown error');
-          const fallbackCode = Math.floor(10000000 + Math.random() * 90000000).toString();
-          this.pairingCodes.set(id, fallbackCode);
-          this.logger.info(`[${id}] Generated fallback pairing code: ${fallbackCode}`);
-        }
-      }
-
       sock.ev.on('creds.update', (creds) => {
+        if (!this.isCurrentSocket(id, sock)) return;
         try {
           saveCreds();
         } catch (error: any) {
@@ -164,9 +187,9 @@ export class SessionManager {
         }
       });
 
-      sock.ev.on('connection.update', (update) => {
+      sock.ev.on('connection.update', async (update) => {
         try {
-          this.handleConnectionUpdate(id, update, sock);
+          await this.handleConnectionUpdate(id, update, sock);
         } catch (error: any) {
           this.logger.error(
             `[${id}] Error in connection update:`,
@@ -178,6 +201,7 @@ export class SessionManager {
       this.wrapSocketWithErrorHandling(id, sock);
 
       sock.ev.on('messages.upsert', async (m) => {
+        if (!this.isCurrentSocket(id, sock)) return;
         try {
           const toCache: { messageId: string; message: any }[] = [];
           if (m.messages) {
@@ -223,43 +247,39 @@ export class SessionManager {
       });
       if (process.env.ENABLE_MESSAGE_RECEIPT === 'true') {
         sock.ev.on('messages.update', async (messageUpdates) => {
-          const status = {
-            2: 'sent',
-            3: 'delivered',
-            4: 'read',
-            5: 'read',
-          };
-          const messageId = messageUpdates[0].key.id;
-          const fromMe = messageUpdates[0].key.fromMe;
-          const update = messageUpdates[0].update;
-          if (update.hasOwnProperty('status')) {
-            const body = {
-              id: messageId,
-              hasStatus: true,
-              status: status[update.status as any],
-              at: new Date(),
-              fromMe,
-            };
-
-            if (update.status && update.status > 2) {
-              this.logger.info({ session: id, body }, 'Message status update');
-              this.sendUpdateMessageHookWithRetry(body);
-            }
-          }
+          if (!this.isCurrentSocket(id, sock)) return;
+          await this.handleDeliveryReceipts(id, messageUpdates);
         });
       }
       const session: Session = {
         id,
         sock,
         pairingCode: usePairingCode ? this.pairingCodes.get(id) : undefined,
+        flushAuthState: flush,
       };
       this.sessions.set(id, session);
 
-      const sessionPhone =sock?.user?.id?.split(':')[0] || 'Pending authentication';
+      // Request pairing code from WhatsApp if requested
+      if (usePairingCode && phoneNumber) {
+        try {
+          const cleanPhoneNumber = phoneNumber.replace(/\D/g, '');
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          this.logger.info(`[${id}] Requesting WhatsApp pairing code.`);
+          const pairingCode = await sock.requestPairingCode(cleanPhoneNumber);
+          if (this.isCurrentSocket(id, sock)) {
+            this.pairingCodes.set(id, pairingCode);
+            session.pairingCode = pairingCode;
+          }
+          this.logger.info(`[${id}] WhatsApp pairing code issued.`);
+        } catch (error: any) {
+          this.logger.error(`[${id}] WhatsApp pairing code request failed.`);
+          this.pairingCodes.delete(id);
+          this.logger.error(`[${id}] No valid WhatsApp pairing code was issued.`);
+        }
+      }
 
-      this.logger.info(
-        `[${id}] ✅ Session created successfully${sock?.user ? `, Phone: ${sessionPhone}` : ' (awaiting connection)'}`,
-      );
+
+      this.logger.info(`[${id}] WhatsApp session initialized.`);
       return session;
     } catch (error: any) {
       this.logger.error(
@@ -274,13 +294,37 @@ export class SessionManager {
     }
   }
 
+  private async handleDeliveryReceipts(sessionId: string, messageUpdates: any[]) {
+    const status: Record<number, string> = {
+      2: 'sent',
+      3: 'delivered',
+      4: 'read',
+      5: 'read',
+    };
+    for (const { key, update } of messageUpdates) {
+      const messageId = key?.id;
+      const receipt = update?.status;
+      if (!messageId || key.fromMe !== true || !receipt || receipt <= 2 || !status[receipt]) continue;
+      const body = {
+        id: messageId,
+        sessionId,
+        hasStatus: true,
+        status: status[receipt],
+        at: new Date(),
+        fromMe: true,
+      };
+      await this.sendUpdateMessageHookWithRetry(body);
+    }
+  }
+
   private async handleConnectionUpdate(id: string, update: any, sock: any) {
     const { connection, lastDisconnect, qr } = update;
 
 
     const session = this.sessions.get(id);
+    if (!this.isCurrentSocket(id, sock)) return;
     if (session) {
-      session.connectionStatus = connection;
+      if (connection) session.connectionStatus = connection;
       if (lastDisconnect?.error) {
         session.lastDisconnectError = lastDisconnect.error;
       }
@@ -293,7 +337,7 @@ export class SessionManager {
             {
               context: 'handleConnectionUpdate',
               error: err.message,
-              parameters: { id, connection, lastDisconnect },
+              parameters: { id, connection },
             },
             'status-api',
           );
@@ -353,27 +397,29 @@ export class SessionManager {
           `[${id}] Connection failed (attempt ${attempts + 1}/${this.maxReconnectionAttempts}). Retrying in ${delay}ms...`,
         );
 
-        setTimeout(() => {
-          this.reconnectionAttempts.set(id, attempts + 1);
-          this.createSession(id).catch((error) => {
-            this.logger.error(
-              `[${id}] Reconnection failed:`,
-              error?.message || 'Unknown error',
-            );
-          });
-        }, delay);
+        if (!this.reconnectTimers.has(id)) {
+          const timer = setTimeout(() => {
+            this.reconnectTimers.delete(id);
+            this.reconnectionAttempts.set(id, attempts + 1);
+            this.createSession(id).catch(() => {
+              this.logger.error(`[${id}] Reconnection attempt failed.`);
+            });
+          }, delay);
+          this.reconnectTimers.set(id, timer);
+        }
       } else {
         this.logger.error(
-          `[${id}] ❌ Max reconnection attempts reached. Removing session.`,
+          `[${id}] Max reconnection attempts reached. Preserving credentials for recovery.`,
         );
         this.reconnectionAttempts.delete(id);
-        this.removeSessionById(id);
       }
     }
 
     if (connection === 'open') {
-      const phoneNumber = sock.user?.id?.split(':')[0] || 'Unknown';
-      this.logger.info(`[${id}] ✅ WhatsApp connected! Phone: ${phoneNumber}`);
+      const reconnectTimer = this.reconnectTimers.get(id);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      this.reconnectTimers.delete(id);
+      this.logger.info(`[${id}] WhatsApp connection established.`)
       this.reconnectionAttempts.delete(id);
 
       sock.sendPresenceUpdate('available').catch((err: any) => {
@@ -446,7 +492,7 @@ export class SessionManager {
 
     if (!messages || messages.length === 0) return;
 
-    if (!this.getSession(id)) {
+    if (this.getSession(id) !== sock) {
       this.logger.warn(
         `[${id}] Session no longer active, skipping message processing`,
       );
@@ -485,7 +531,7 @@ export class SessionManager {
               const lidData = await this.checkNumberOnWhatsAppV2(id, remoteid);
               message.key['userlid'] = lidData?.[0]?.lid?.split('@')[0] ?? null;
             } catch (lidErr: any) {
-              this.logger.warn(`[${id}] Could not get LID for ${remoteid}:`, lidErr?.message);
+              this.logger.warn('Could not resolve WhatsApp contact identifier');
               message.key['userlid'] = null;
             }
           }
@@ -500,6 +546,7 @@ export class SessionManager {
           sessionId: id,
         };
 
+        if (!this.isCurrentSocket(id, sock)) return;
         if (payload.shouldNotifyWebhook) {
           const accepted = await this.sendWebhookWithRetry(payload);
           if (accepted && message.key && !message.key.fromMe && message.message) {
@@ -616,7 +663,7 @@ export class SessionManager {
         if (mediaUrl) {
           payload.mediaUrl = mediaUrl;
           payload.mediaSize = payload.mediaBuffer.length;
-          console.log(`✅ Media uploaded successfully: ${mediaUrl}`);
+          console.log('Media uploaded successfully');
         } else {
           console.warn('⚠️  Media upload failed, sending without media buffer');
         }
@@ -808,7 +855,7 @@ export class SessionManager {
         return payload;
       }
     } catch (e) {
-      this.logger.error({ data, error: e }, 'messageHandler error');
+      this.logger.error('Inbound message processing failed');
       payload.shouldNotifyWebhook = false;
       return payload;
     }
@@ -854,13 +901,12 @@ export class SessionManager {
         message: 'Session not found',
       };
     }
-    this.logger.info({ user: session.sock.user }, 'session');
     const status = (session.connectionStatus || 'UNKNOWN').toUpperCase();
     const isActive = status !== 'CLOSE';
 
     const phoneNumber = session.sock?.user?.id?.split(':')[0] || 'Unknown';
 
-    this.logger.info(`[${id}] Session status: ${status}, Phone: ${phoneNumber}`);
+    this.logger.info(`[${id}] Session status: ${status}`);
 
     if (status === 'CLOSE' && session.lastDisconnectError) {
       return {
@@ -871,7 +917,7 @@ export class SessionManager {
       };
     }
 
-    this.logger.info({ isActive, phoneNumber }, 'isActive');
+    this.logger.info({ isActive }, 'isActive');
     return {
       status: isActive ? 'CONNECTED' : 'DISCONNECTED',
       isActive: isActive && phoneNumber !== 'Unknown',
@@ -893,7 +939,43 @@ export class SessionManager {
     };
   }
 
+  async onModuleDestroy() {
+    this.shuttingDown = true;
+    for (const timer of this.reconnectTimers.values()) clearTimeout(timer)
+    this.reconnectTimers.clear()
+
+    const activeSessions = Array.from(this.sessions.entries())
+    await Promise.all(
+      activeSessions.map(async ([id, session]) => {
+        const sock = session.sock as any
+        if (sock?._healthCheckInterval) clearInterval(sock._healthCheckInterval)
+        if (sock?._presenceHeartbeat) clearInterval(sock._presenceHeartbeat)
+        try {
+          // end() closes the transport without logging the WhatsApp account out.
+          sock?.end?.(undefined)
+        } catch {
+          this.logger.warn(`[${id}] Socket close failed during shutdown.`)
+        }
+        try {
+          await session.flushAuthState?.()
+        } catch {
+          this.logger.error(`[${id}] Failed to flush session state during shutdown.`)
+        }
+      }),
+    )
+
+    this.sessions.clear()
+    this.qrCodes.clear()
+    this.pairingCodes.clear()
+    this.reconnectionAttempts.clear()
+    this.messageStores.clear()
+    this.sessionCreationPromises.clear()
+  }
+
   async removeSessionById(id: string) {
+    const reconnectTimer = this.reconnectTimers.get(id)
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    this.reconnectTimers.delete(id)
     const sessionExists = this.sessions.has(id);
     const session = this.sessions.get(id);
 
@@ -1125,7 +1207,7 @@ export class SessionManager {
         {
           context: 'notify-connection-status',
           message: 'API notification sent successfully.',
-          parameters: payload,
+          connection,
         },
         'status-api',
       );
@@ -1134,7 +1216,7 @@ export class SessionManager {
         {
           context: 'notify-connection-status',
           error: error.message,
-          parameters: payload,
+          connection,
         },
         'status-api',
       );

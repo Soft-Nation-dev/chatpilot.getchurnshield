@@ -1,6 +1,7 @@
 import 'dotenv/config'
 
 import express from 'express'
+import { bullBoardAuthMiddleware } from '../src/utils/Middlewares/bull-board-auth.middleware'
 import { ConnectionOptions, Queue } from 'bullmq'
 import { createBullBoard } from '@bull-board/api'
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter'
@@ -25,38 +26,10 @@ createBullBoard({
 
 const app = express()
 
-function basicAuthMiddleWare(
-  req: express.Request,
-  res: express.Response,
-  next: express.NextFunction,
-) {
-  const authHeader = req.headers.authorization
-
-  if (!authHeader) {
-    const err: any = new Error('You are not authenticated!')
-    res.setHeader('WWW-Authenticate', 'Basic')
-
-    err.status = 401
-    return next(err)
-  }
-
-  const auth = Buffer.from(authHeader.split(' ')[1], 'base64')
-    .toString()
-    .split(':')
-  const user = auth[0]
-  const password = auth[1]
-
-  if (password === 'ramp4theWin!') {
-    next()
-  } else {
-    const err: any = new Error('You are not authenticated!')
-    res.setHeader('WWW-Authenticate', 'Basic')
-    err.status = 401
-    return next(err)
-  }
-}
-
-app.use(basicAuthMiddleWare)
+app.use(bullBoardAuthMiddleware(
+  process.env.BULL_BOARD_USER || '',
+  process.env.BULL_BOARD_PASSWORD || '',
+))
 
 app.use('/admin/queues', serverAdapter.getRouter())
 

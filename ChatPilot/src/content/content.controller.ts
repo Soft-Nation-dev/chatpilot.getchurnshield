@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   ForbiddenException,
   Controller,
   Delete,
@@ -62,6 +63,9 @@ export class ContentController {
     @Body() dto: UpdateContentAutomationDto,
   ) {
     if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
+    if (dto.auto_publish_enabled !== undefined && req.user.role !== 'owner') {
+      throw new ForbiddenException('Only the workspace owner can change automatic publishing')
+    }
     await this.companyAccess.assertAccess(req.user, companyId)
     return this.automation.updateSettings(companyId, dto)
   }
@@ -129,6 +133,7 @@ export class ContentController {
     @Param('companyId', ParseIntPipe) companyId: number,
     @Param('propertyId', ParseIntPipe) propertyId: number,
   ) {
+    if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     return this.propertyService.remove(companyId, propertyId)
   }
@@ -196,7 +201,7 @@ export class ContentController {
     })
     const readable = (value: string | null) => {
       const plain = decryptMessage(value)
-      return plain?.startsWith('enc:v1:') ? null : plain
+      return /^enc:v[12]:/.test(plain || '') ? null : plain
     }
     return {
       items: page.map(row => ({
@@ -260,8 +265,8 @@ export class ContentController {
     await this.companyAccess.assertAccess(req.user, companyId)
     await this.requirePost(companyId, postId)
 
-    return this.prisma.content_posts.update({
-      where: { id: postId },
+    const [updated] = await this.prisma.content_posts.updateManyAndReturn({
+      where: { id: postId, company_id: companyId, status: { not: 'publishing' } },
       data: {
         ...(dto.caption === undefined ? {} : { caption: dto.caption }),
         ...(dto.hashtags === undefined ? {} : { hashtags: dto.hashtags }),
@@ -273,6 +278,8 @@ export class ContentController {
           : { scheduled_at: new Date(dto.scheduled_at) }),
       },
     })
+    if (!updated) throw new ConflictException('This post is being published or has changed')
+    return updated
   }
 
   @ApiOperation({ summary: 'Publish a post to Facebook and Instagram now' })
@@ -304,7 +311,10 @@ export class ContentController {
     if (!['owner', 'manager'].includes(req.user.role)) throw new ForbiddenException('Insufficient role')
     await this.companyAccess.assertAccess(req.user, companyId)
     await this.requirePost(companyId, postId)
-    await this.prisma.content_posts.delete({ where: { id: postId } })
+    const deleted = await this.prisma.content_posts.deleteMany({
+      where: { id: postId, company_id: companyId, status: { not: 'publishing' } },
+    })
+    if (!deleted.count) throw new ConflictException('This post is being published or has changed')
     return { deleted: true }
   }
 

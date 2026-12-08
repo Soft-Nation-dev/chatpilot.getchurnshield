@@ -12,16 +12,18 @@ function safeEqual(actual: string, expected: string): boolean {
 }
 
 export function bullBoardAuthMiddleware(username: string, password: string) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     // Missing configuration must never fall back to known default credentials.
     if (!username || !password) {
-      return res.sendStatus(503)
+      res.sendStatus(503)
+      return
     }
 
     const authHeader = req.headers.authorization
     if (!authHeader || !authHeader.startsWith('Basic ')) {
       res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"')
-      return res.sendStatus(401)
+      res.sendStatus(401)
+      return
     }
 
     let credentials = ''
@@ -29,13 +31,15 @@ export function bullBoardAuthMiddleware(username: string, password: string) {
       credentials = Buffer.from(authHeader.slice(6), 'base64').toString('utf8')
     } catch {
       res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"')
-      return res.sendStatus(401)
+      res.sendStatus(401)
+      return
     }
 
     const separator = credentials.indexOf(':')
     if (separator < 0) {
       res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"')
-      return res.sendStatus(401)
+      res.sendStatus(401)
+      return
     }
 
     const inputUsername = credentials.slice(0, separator)
@@ -48,6 +52,7 @@ export function bullBoardAuthMiddleware(username: string, password: string) {
     }
 
     res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"')
-    return res.sendStatus(401)
+    res.sendStatus(401)
+    return
   }
 }

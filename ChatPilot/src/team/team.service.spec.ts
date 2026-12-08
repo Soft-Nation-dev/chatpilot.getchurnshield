@@ -55,6 +55,11 @@ describe('TeamService phone visibility defaults', () => {
       {} as any,
     )
 
+    Object.assign(prisma, {
+      $queryRaw: jest.fn(),
+      $transaction: (work: Function) => work(prisma),
+    })
+
     await service.updateRole(7, 1, 2, { role: 'agent' })
 
     expect(prisma.users.update).toHaveBeenCalledWith(
@@ -62,6 +67,8 @@ describe('TeamService phone visibility defaults', () => {
         data: expect.objectContaining({
           role: 'agent',
           can_view_contact_phone: false,
+          token_version: { increment: 1 },
+          refresh_token_hash: null,
         }),
       }),
     )

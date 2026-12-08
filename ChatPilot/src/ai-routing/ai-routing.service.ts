@@ -1,3 +1,5 @@
+import { decryptMessage, encryptMessage } from 'src/common/crypto/message-crypto'
+import { createHash } from 'node:crypto'
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { generateText, stepCountIs, ToolSet } from 'ai'
 import { PrismaService } from 'src/prisma/prisma.service'
@@ -20,7 +22,7 @@ import { AiProviderAdapterService } from './ai-provider-adapter.service'
 import { sanitizeCustomerOutput } from './customer-output-guard'
 
 type StickyRoute = { provider: AiProviderName; expiresAt: number }
-type ToolExecution = { name: string; result: unknown }
+type ToolExecution = { name: string; result: unknown; key?: string }
 
 const STICKY_TTL_MS = 15 * 60 * 1000
 
@@ -43,6 +45,7 @@ export class AiRoutingService {
       options.routingKey,
     )
     const executedTools: ToolExecution[] = []
+    const toolExecutionCache = new Map<string, Promise<unknown>>()
     let lastError: unknown = null
 
     for (let index = 0; index < candidates.length; index++) {
@@ -55,8 +58,8 @@ export class AiRoutingService {
       try {
         const model = this.providers.createModel(candidate)
         const tools = executedTools.length
-          ? this.toolsForProviderRetry(options.tools, executedTools)
-          : this.trackToolExecutions(options.tools, executedTools)
+          ? this.toolsForProviderRetry(options.tools, executedTools, toolExecutionCache, options.inboundMessageId)
+          : this.trackToolExecutions(options.tools, executedTools, toolExecutionCache, options.inboundMessageId)
         const completedActions = executedTools.length
           ? `\n\nActions already completed during this turn. Do not repeat them or call more tools. Respond naturally using these results:\n${executedTools
               .map(
@@ -169,7 +172,7 @@ export class AiRoutingService {
         workload: options.workload,
         companyId: options.companyId,
         contactId: options.contactId,
-        reason: lastError instanceof Error ? lastError.message : 'unavailable',
+        reason: lastError ? this.providers.safeErrorReason(lastError) : 'unavailable',
       }),
     )
     throw new ServiceUnavailableException(
@@ -280,6 +283,8 @@ export class AiRoutingService {
   private trackToolExecutions(
     tools: ToolSet | undefined,
     executions: ToolExecution[],
+    cache: Map<string, Promise<unknown>> = new Map(),
+    inboundMessageId?: number,
   ): ToolSet | undefined {
     if (!tools) return undefined
     return Object.fromEntries(
@@ -290,8 +295,27 @@ export class AiRoutingService {
           {
             ...tool,
             execute: async (args: unknown, callOptions: unknown) => {
-              const result = await tool.execute(args, callOptions)
-              executions.push({ name, result })
+              const serializedArgs = JSON.stringify(args ?? null, (_key, value) => {
+                if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+                return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+              })
+              const key = `${name}:${createHash('sha256').update(serializedArgs).digest('hex')}`
+              let pending = cache.get(key)
+              if (!pending) {
+                // Keep rejected promises in this per-turn cache too: a tool
+                // whose external side effect may have succeeded must not be
+                // executed a second time after an ambiguous failure.
+                const execute = () => tool.execute(args, callOptions)
+                const durable = inboundMessageId && ['book_appointment', 'cancel_appointment', 'send_property_media'].includes(name)
+                pending = durable
+                  ? this.runRecordedAction(inboundMessageId, key, execute)
+                  : Promise.resolve().then(execute)
+                cache.set(key, pending)
+              }
+              const result = await pending
+              if (!executions.some(execution => execution.key === key)) {
+                executions.push({ name, key, result })
+              }
               return result
             },
           },
@@ -300,9 +324,37 @@ export class AiRoutingService {
     ) as ToolSet
   }
 
+  private async runRecordedAction(messageId: number, key: string, execute: () => Promise<unknown>) {
+    const identity = { message_id: messageId, action_key: key }
+    const where = { message_id_action_key: identity }
+    const claimed = await this.prisma.ai_action_receipts.createMany({
+      data: [identity], skipDuplicates: true,
+    })
+    if (claimed.count === 0) {
+      const receipt = await this.prisma.ai_action_receipts.findUniqueOrThrow({ where })
+      if (!receipt.result_ciphertext) {
+        throw new ServiceUnavailableException('Previous action requires confirmation before retry')
+      }
+      const result = decryptMessage(receipt.result_ciphertext)
+      if (result === receipt.result_ciphertext) {
+        throw new ServiceUnavailableException('Recorded action result is unavailable')
+      }
+      return JSON.parse(result)
+    }
+    // External execution happens only after the unique claim has committed.
+    // A crash or unknown provider outcome leaves the claim pending for review.
+    const result = await execute()
+    await this.prisma.ai_action_receipts.update({
+      where, data: { result_ciphertext: encryptMessage(JSON.stringify(result ?? null)) },
+    })
+    return result
+  }
+
   private toolsForProviderRetry(
     tools: ToolSet | undefined,
     executions: ToolExecution[],
+    cache: Map<string, Promise<unknown>> = new Map(),
+    inboundMessageId?: number,
   ): ToolSet | undefined {
     if (!tools || !executions.length) return undefined
 
@@ -317,6 +369,8 @@ export class AiRoutingService {
       return this.trackToolExecutions(
         { send_property_media: tools.send_property_media } as ToolSet,
         executions,
+        cache,
+        inboundMessageId,
       )
     }
     return undefined

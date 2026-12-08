@@ -24,6 +24,7 @@ export interface Company {
   business_details: BusinessDetails | null
   account_status: 'active' | 'suspended'
   subscription_plan: string
+  subscription_cycle: 'monthly' | 'six_months' | 'annual'
   subscription_status: 'pending' | 'trialing' | 'active' | 'past_due' | 'cancelled' | 'expired'
   subscription_started_at: string | null
   subscription_expires_at: string | null

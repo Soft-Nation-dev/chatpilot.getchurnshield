@@ -83,7 +83,48 @@ describe('MediaIntelligenceService document extraction', () => {
       data: expect.objectContaining({
         property_extracted_at: expect.any(Date),
         extracted_property_count: 1,
+        property_extraction_status: 'completed',
+        property_extraction_error: null,
       }),
+    })
+  })
+
+  it('records extraction failure when a PDF yields neither text nor page images', async () => {
+    const prisma = {
+      company_assets: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 52,
+          company_id: 6,
+          file_name: 'unreadable.pdf',
+          file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/unreadable.pdf',
+          property_extracted_at: null,
+          extracted_property_count: 0,
+        }),
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    } as any
+    const service = new MediaIntelligenceService(
+      prisma,
+      {} as any,
+      { create: jest.fn() } as any,
+      { chatPilotApiKey: 'unit-test-media-key' } as any,
+    )
+    jest.spyOn(service as any, 'extractPdfText').mockResolvedValue(null)
+
+    await expect(service.indexDocument(52)).rejects.toThrow(
+      'PDF extraction produced no usable text or page images',
+    )
+    expect(prisma.company_assets.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 52 },
+      data: { property_extraction_status: 'processing', property_extraction_error: null },
+    })
+    expect(prisma.company_assets.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 52 },
+      data: {
+        property_extraction_status: 'failed',
+        property_extraction_error: 'PDF extraction produced no usable text or page images',
+      },
     })
   })
 
@@ -137,7 +178,7 @@ describe('MediaIntelligenceService document extraction', () => {
       expect.arrayContaining([
         expect.objectContaining({
           type: 'file',
-          data: new URL(extractedImage.file_url),
+          data: expect.any(URL),
           mediaType: 'image/jpeg',
         }),
       ]),
@@ -149,7 +190,7 @@ describe('MediaIntelligenceService document extraction', () => {
     )
   })
 
-  it('uses page OCR text for deterministic image mapping without a vision request', async () => {
+  it('uses page OCR text without claiming unverified image associations', async () => {
     const page = {
       file_url: 'https://chatpilot.trygetchurnshield.com/media/companies/6/page-1.jpg',
       file_name: 'brochure-page-1.jpg',
@@ -205,7 +246,7 @@ describe('MediaIntelligenceService document extraction', () => {
     expect(request.prompt).toContain('4-bedroom duplex in Lekki')
     expect(request.messages).toBeUndefined()
     expect(prisma.properties.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ image_urls: page.file_url }),
+      data: expect.objectContaining({ image_urls: null }),
     })
   })
 
@@ -244,12 +285,23 @@ describe('MediaIntelligenceService document extraction', () => {
     const selected = (service as any).imagesForExtractedProperty(
       { title: 'Second Duplex', image_indices: [2] },
       children,
-      2,
-      1,
     )
 
     expect(selected).toEqual(['https://chatpilot.trygetchurnshield.com/media/companies/6/two.jpg'])
   })
+
+  it.each([{ source_asset_id: null }, { source_asset_id: 12, manually_edited_at: new Date() }])(
+    'preserves a curated listing when extraction recognizes it again', async provenance => {
+      const row = { id: 4, title: 'Lekki Duplex', location: 'Lekki', price: 200000, ...provenance }
+      const properties = { findMany: jest.fn().mockResolvedValue([row]), update: jest.fn(), create: jest.fn() }
+      const service = new MediaIntelligenceService({ properties } as any, {} as any, {} as any)
+      await expect((service as any).saveDocumentProperties(
+        { id: 12, company_id: 6 }, [{ ...row, description: 'Extracted text' }], [],
+      )).resolves.toBe(1)
+      expect(properties.update).not.toHaveBeenCalled()
+      expect(properties.create).not.toHaveBeenCalled()
+    },
+  )
 
   it('does not deduplicate generic titles without corroborating facts', () => {
     const service = new MediaIntelligenceService(
@@ -317,5 +369,15 @@ describe('MediaIntelligenceService document extraction', () => {
     expect((service as any).cleanText(['Swimming pool', 'Gym'], 3000)).toBe(
       'Swimming pool, Gym',
     )
+  })
+  it('preserves missing numeric facts and rejects invalid image indices', () => {
+    const service = new MediaIntelligenceService({} as any, {} as any, {} as any)
+    expect((service as any).integer(null)).toBeNull()
+    expect((service as any).bigInt(null)).toBeNull()
+    expect((service as any).integer(0)).toBe(0)
+    expect((service as any).imagesForExtractedProperty(
+      { title: 'Listing', image_indices: [0, 1.5, 3] },
+      [{ file_url: 'first' }, { file_url: 'second' }],
+    )).toEqual([])
   })
 })

@@ -40,6 +40,9 @@ export class ReplyProcessor extends WorkerHost {
       }
     }
 
+    const inboundMessageId = contact.messages.reduce<number | undefined>((latest, message) =>
+      message.author_type === AUTHOR_TYPE.HUMAN && message.id > (latest ?? 0)
+        ? message.id : latest, undefined)
     const latestInboundAt = contact.messages
       .filter(
         message => message.author_type === AUTHOR_TYPE.HUMAN && message.sent_at,
@@ -113,7 +116,6 @@ export class ReplyProcessor extends WorkerHost {
       if (contact.messages.length > 0) {
         const company = contact.companies as Company
         const combinedMessages = this.formatMessage(contact.messages)
-        this.logger.log(`combinedMessages: ${combinedMessages}`)
 
         let openAIMessage: string | null
         try {
@@ -123,11 +125,11 @@ export class ReplyProcessor extends WorkerHost {
               combinedMessages,
               contact?.companies?.id as number,
               false, // isUnauthorized
+              inboundMessageId,
             )
         } catch (error) {
           this.logger.error(
             `All AI providers failed for contact ${contact.id}`,
-            error instanceof Error ? error.stack : String(error),
           )
           const maxAttempts = job.opts.attempts || 1
           const finalAttempt = job.attemptsMade + 1 >= maxAttempts
@@ -151,10 +153,6 @@ export class ReplyProcessor extends WorkerHost {
           throw error
         }
 
-        this.logger.log(`open AI Message ===> ${contact.phone} `, {
-          openAIMessage,
-          contactInfo: `${contact.phone}  companyPhone: ${company.phone} `,
-        })
         // save message in db and also send to contact
         if (!openAIMessage) {
           await this.contactService.markMessagesProcessed(contact)
@@ -223,12 +221,13 @@ export class ReplyProcessor extends WorkerHost {
           }
           const part = contentParts[i]
           const image = this.WaFormattingService.getMarkdownImage(part)
+          const operationKey = inboundMessageId ? `reply:${inboundMessageId}:${i}` : undefined
 
           if (image) {
             await this.contactService.sendMessage(
               contact as Contact,
               image.alt_text,
-              image.url,
+              image.url, AUTHOR_TYPE.BOT, undefined, operationKey,
             )
             replyMessages.push({
               message: image.alt_text,
@@ -239,7 +238,7 @@ export class ReplyProcessor extends WorkerHost {
               contact as Contact,
               part,
               undefined,
-              AUTHOR_TYPE.BOT,
+              AUTHOR_TYPE.BOT, undefined, operationKey,
             )
             replyMessages.push({ message: part })
           }

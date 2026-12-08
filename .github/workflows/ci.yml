@@ -16,8 +16,22 @@ permissions:
 jobs:
   api:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: churnshield_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d churnshield_ci" --health-interval 5s
+          --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/churnshield_ci
+      BILLING_POSTGRES_CI: '1'
+      AUTH_POSTGRES_CI: '1'
     defaults:
       run:
         working-directory: ChatPilot
@@ -30,6 +44,39 @@ jobs:
           cache-dependency-path: ChatPilot/package-lock.json
       - run: npm ci
       - run: npm exec -- prisma generate
+      - name: Apply billing migrations to disposable invoice fixture
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE companies (
+            id SERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT,
+            subscription_plan TEXT, subscription_cycle TEXT, subscription_status TEXT,
+            subscription_started_at TIMESTAMPTZ, subscription_expires_at TIMESTAMPTZ
+          );
+          CREATE TABLE contacts (id SERIAL PRIMARY KEY);
+          CREATE TABLE messages (
+            id SERIAL PRIMARY KEY, contact_id INTEGER REFERENCES contacts(id), message TEXT,
+            sender_phone BIGINT, sent_at TIMESTAMP DEFAULT now(), is_read BOOLEAN DEFAULT false,
+            image_url TEXT, message_type TEXT, author_type TEXT, processed BOOLEAN,
+            original_message_type TEXT, wb_id TEXT, delivery_status TEXT,
+            delivery_updated_at TIMESTAMPTZ, exclude_from_ai BOOLEAN
+          );
+          CREATE TABLE users (
+            id SERIAL PRIMARY KEY, phone TEXT UNIQUE NOT NULL, company_id INTEGER NOT NULL REFERENCES companies(id),
+            password TEXT NOT NULL, status TEXT NOT NULL, role TEXT NOT NULL, invite_token TEXT,
+            invite_expires_at TIMESTAMPTZ, token_version INTEGER NOT NULL DEFAULT 0,
+            refresh_token_hash TEXT, updated_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now(),
+            full_name TEXT, revoked_at TIMESTAMPTZ, invited_by INTEGER, last_login_at TIMESTAMPTZ,
+            can_view_contact_phone BOOLEAN DEFAULT false
+          );
+          CREATE TABLE audit_logs (
+            id SERIAL PRIMARY KEY, company_id INTEGER NOT NULL, user_id INTEGER, action TEXT NOT NULL,
+            entity TEXT, entity_id TEXT, meta JSONB, ip TEXT, created_at TIMESTAMPTZ DEFAULT now()
+          );
+          SQL
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207140000_add_billing_transactions/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207160000_billing_invoices/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207162000_ai_action_receipts/migration.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207163000_outbound_send_receipts/migration.sql
       - run: npm test -- --runInBand
       - run: npm run build
 
@@ -66,3 +113,70 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: restore_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate deployment scripts
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+      - name: Rehearse encrypted backup and restore on disposable PostgreSQL
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: restore_ci
+          DATABASE_URL: postgresql://localhost/backup_source
+          RESTORE_DATABASE_URL: postgresql://localhost/restore_target
+          RESTORE_TARGET_ENV: staging
+        run: |
+          docker run --rm -i --network host -v "$PWD:/repo:ro" -w /repo \
+            -e PGHOST -e PGUSER -e PGPASSWORD -e DATABASE_URL -e RESTORE_DATABASE_URL \
+            -e RESTORE_TARGET_ENV postgres:16 bash -eu <<'REHEARSAL'
+          apt-get update -qq
+          apt-get install -y age
+          export BACKUP_DIR="/tmp/backups" BACKUP_AGE_IDENTITY="/tmp/restore-ci.key"
+          age-keygen -o "$BACKUP_AGE_IDENTITY"
+          export BACKUP_AGE_RECIPIENT="$(age-keygen -y "$BACKUP_AGE_IDENTITY")"
+          createdb backup_source
+          createdb restore_target
+          psql -Xv ON_ERROR_STOP=1 "$DATABASE_URL" -c "CREATE TABLE restore_probe AS SELECT 42 AS value"
+          bash scripts/backup-postgres.sh
+          files=("$BACKUP_DIR"/*.dump.age)
+          export BACKUP_FILE="${files[0]}"
+          bash scripts/restore-postgres-staging.sh
+          test "$(psql -XAt "$RESTORE_DATABASE_URL" -c 'SELECT value FROM restore_probe')" = 42
+          psql -Xv ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c 'ALTER TABLE restore_probe RENAME TO unrelated'
+          if bash scripts/restore-postgres-staging.sh; then exit 1; fi
+          test "$(psql -XAt "$RESTORE_DATABASE_URL" -c 'SELECT value FROM unrelated')" = 42
+          REHEARSAL
+      - name: Validate Hostinger Compose configuration
+        shell: bash
+        run: |
+          cp infra/hostinger/.env.example infra/hostinger/.env
+          docker compose -p validation --env-file infra/hostinger/.env -f infra/hostinger/docker-compose.yml config --quiet
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [ChatPilot, WB, frontend]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Block critical production dependency findings
+        working-directory: ${{ matrix.directory }}
+        run: npm audit --omit=dev --audit-level=critical

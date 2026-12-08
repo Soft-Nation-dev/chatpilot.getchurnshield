@@ -18,6 +18,7 @@ export type RoutedGenerateOptions = {
   workload: AiWorkload
   companyId?: number | null
   contactId?: number | null
+  inboundMessageId?: number
   routingKey?: string
   system?: string
   prompt?: string

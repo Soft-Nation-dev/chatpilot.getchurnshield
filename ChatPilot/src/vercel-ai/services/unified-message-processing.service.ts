@@ -21,8 +21,8 @@ export class UnifiedMessageProcessingService {
     text: string,
     companyId: number,
     isUnauthorized: boolean,
+    inboundMessageId?: number,
   ): Promise<string | null> {
-    this.logger.log(`contact: ${contact}`)
     if (isUnauthorized) {
       return `Please make sure you are using the same phone number registered on your chatpilot account, or contact our support team for assistance.`
     }
@@ -43,13 +43,11 @@ export class UnifiedMessageProcessingService {
       return null
     }
 
-    this.logger.log(`text: ${text}`)
 
     const updatedContact = await this.contactService.updateContact(contact.id, {
       last_message_received: new Date(),
       total_messages: { increment: 1 } as any,
     })
-    this.logger.log(`updatedContact: ${updatedContact}`)
 
     // total_messages is an analytics counter, not a customer quota. Context is
     // already bounded by getAiChatHistoryMultimodal and the compact persistent
@@ -100,6 +98,7 @@ export class UnifiedMessageProcessingService {
       contactWithCompanies,
       chatHistory,
       preparedTurn.systemContext,
+      inboundMessageId,
     )
 
     await this.conversationStateService.recordExchange(

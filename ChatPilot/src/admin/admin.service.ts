@@ -13,6 +13,7 @@ import { MediaIntelligenceService } from '../content/services/media-intelligence
 import { BackgroundQueue } from '../utils/constants/background.constants'
 
 const COMPANY_STATUSES = ['active', 'suspended'] as const
+const BILLING_CYCLES = ['monthly', 'six_months', 'annual'] as const
 const SUBSCRIPTION_STATUSES = [
   'pending',
   'trialing',
@@ -29,6 +30,7 @@ type CompanyUpdate = {
   email?: string | null
   account_status?: string
   subscription_plan?: string
+  subscription_cycle?: string
   subscription_status?: string
   subscription_started_at?: string | null
   subscription_expires_at?: string | null
@@ -199,6 +201,7 @@ export class AdminService {
         email: true,
         account_status: true,
         subscription_plan: true,
+        subscription_cycle: true,
         subscription_status: true,
         subscription_started_at: true,
         subscription_expires_at: true,
@@ -257,6 +260,7 @@ export class AdminService {
         email: true,
         account_status: true,
         subscription_plan: true,
+        subscription_cycle: true,
         subscription_status: true,
         subscription_started_at: true,
         subscription_expires_at: true,
@@ -342,6 +346,10 @@ export class AdminService {
         30,
       )
     }
+    if (body.subscription_cycle !== undefined) {
+      this.assertAllowed(body.subscription_cycle, BILLING_CYCLES, 'billing cycle')
+      data.subscription_cycle = body.subscription_cycle
+    }
     if (body.subscription_status !== undefined) {
       this.assertAllowed(
         body.subscription_status,
@@ -399,7 +407,7 @@ export class AdminService {
       ) {
         await tx.users.updateMany({
           where: { company_id: companyId },
-          data: { token_version: { increment: 1 } },
+          data: { token_version: { increment: 1 }, refresh_token_hash: null },
         })
       }
       if (typeof body.is_bot_activated === 'boolean') {
@@ -493,13 +501,17 @@ export class AdminService {
     if (body.status !== undefined) {
       this.assertAllowed(body.status, USER_STATUSES, 'user status')
       data.status = body.status
-      if (body.status !== target.status) data.token_version = { increment: 1 }
+      if (body.status !== target.status) {
+        data.token_version = { increment: 1 }
+        data.refresh_token_hash = null
+      }
     }
     if (body.role !== undefined) {
       this.assertAllowed(body.role, USER_ROLES, 'user role')
       data.role = body.role
       if (body.role !== target.role && !data.token_version) {
         data.token_version = { increment: 1 }
+        data.refresh_token_hash = null
       }
     }
     if (typeof body.can_view_contact_phone === 'boolean') {
@@ -548,7 +560,7 @@ export class AdminService {
     await this.prisma.$transaction([
       this.prisma.users.update({
         where: { id: userId },
-        data: { token_version: { increment: 1 }, revoked_at: new Date() },
+        data: { token_version: { increment: 1 }, refresh_token_hash: null, revoked_at: new Date() },
       }),
       this.prisma.audit_logs.create({
         data: {
@@ -592,7 +604,7 @@ export class AdminService {
     const [result] = await this.prisma.$transaction([
       this.prisma.users.updateMany({
         where: { company_id: companyId },
-        data: { token_version: { increment: 1 }, revoked_at: new Date() },
+        data: { token_version: { increment: 1 }, refresh_token_hash: null, revoked_at: new Date() },
       }),
       this.prisma.audit_logs.create({
         data: {
@@ -639,6 +651,8 @@ export class AdminService {
         where: { id: { in: documents.map(item => item.id) } },
         data: {
           property_extracted_at: null,
+          property_extraction_status: 'pending',
+          property_extraction_error: null,
           extracted_property_count: 0,
         },
       })

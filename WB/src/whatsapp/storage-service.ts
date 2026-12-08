@@ -79,20 +79,16 @@ export class StorageService {
         );
 
         if (response.data?.success && response.data?.mediaUrl) {
-          this.logger.log(`Media uploaded via ChatPilot: ${response.data.mediaUrl}`);
+          this.logger.log('Media uploaded via ChatPilot');
           return response.data.mediaUrl;
         }
 
-        this.logger.warn('ChatPilot upload returned no URL', { response: response.data });
+        this.logger.warn('ChatPilot upload returned no URL');
         return null;
       }
       return null;
     } catch (error) {
-      this.logger.error('uploadMedia via ChatPilot failed', {
-        error: error.message,
-        company,
-        contact,
-      });
+      this.logger.error('uploadMedia via ChatPilot failed');
       return null;
     }
   }

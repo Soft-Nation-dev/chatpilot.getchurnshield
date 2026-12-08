@@ -40,6 +40,27 @@ describe('AiRoutingService tool recovery', () => {
     expect(reply).toBeNull()
   })
 
+  it('executes an identical side-effect tool call only once within one AI turn', async () => {
+    const executions: any[] = []
+    const cache = new Map<string, Promise<unknown>>()
+    const execute = jest.fn().mockResolvedValue('booking saved')
+    const wrapped = (service as any).trackToolExecutions(
+      { book_appointment: { execute } },
+      executions,
+      cache,
+    ) as any
+
+    const [first, second] = await Promise.all([
+      wrapped.book_appointment.execute({ date: '2026-12-08T10:00:00Z', details: { a: 1, b: 2 } }, {}),
+      wrapped.book_appointment.execute({ details: { b: 2, a: 1 }, date: '2026-12-08T10:00:00Z' }, {}),
+    ])
+
+    expect(first).toBe('booking saved')
+    expect(second).toBe('booking saved')
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(executions).toHaveLength(1)
+  })
+
   it('allows only media delivery after a read-only search during provider failover', () => {
     const sendPropertyMedia = { execute: jest.fn() }
     const retryTools = (service as any).toolsForProviderRetry(

@@ -45,28 +45,8 @@ export class WhatsappService implements OnModuleInit {
 
   async connect(id: string, usePairingCode?: boolean, phoneNumber?: string) {
     try {
-      const existingSession = this.manager.getSession(id);
-      if (existingSession) {
-        const sessionStatus = this.manager.getSessionStatus(id);
-
-        if (sessionStatus.isActive) {
-          console.log(
-            `[${id}] Session already exists and is active. Returning existing session info.`,
-          );
-          return {
-            id,
-            sock: existingSession,
-            message: `[${id}] Session already exists and is active.`,
-            pairingCode: usePairingCode ? this.manager.getPairingCode(id)?.pairingCode : undefined,
-          };
-        } else {
-          console.log(
-            `[${id}] Session exists but is not active. Removing inactive session first.`,
-          );
-          await this.manager.removeSessionById(id);
-        }
-      }
-
+      // Reuse or replace the transport through the manager's creation lock.
+      // A transient disconnect must never trigger logout or delete auth state.
       return await this.manager.createSession(id, usePairingCode, phoneNumber);
     } catch (error: any) {
       console.error(

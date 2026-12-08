@@ -86,30 +86,18 @@ export class WhatsBaileyService {
           isFromLid,
         }
 
-    this.logger.log('URL:', url)
     this.logger.debug('Sending WhatsApp message')
 
     try {
       const response = await axios.post(url, requestData, config)
       if (response.status !== 201) {
-        const errorMessage = `Error sending message: ${response.status} ${JSON.stringify(response.data)} `
-        this.logger.error(errorMessage)
+        this.logger.warn(`WhatsApp send returned HTTP ${response.status}`)
         return null
       }
 
       return response.data?.result?.wb_id ?? null
     } catch (error) {
-      let errorMessage = 'Unknown error occurred'
-
-      if (error.response) {
-        errorMessage = `HTTP Error ${error.response.status}: ${JSON.stringify(error.response.data)}`
-      } else if (error.request) {
-        errorMessage = `Request failed: ${error.message}`
-      } else {
-        errorMessage = `Error: ${error.message}`
-      }
-
-      this.logger.error('Error sending WhatsApp message:', errorMessage)
+      this.logger.error('WhatsApp send failed', { httpStatus: error.response?.status })
       return null
     }
   }
@@ -134,7 +122,7 @@ export class WhatsBaileyService {
       }
       return null
     } catch (error) {
-      this.logger.warn('Failed to get LID for phone:', phone)
+      this.logger.warn('Failed to resolve WhatsApp contact identifier')
       return null
     }
   }

@@ -345,6 +345,11 @@ export class MediaIntelligenceService {
       return document.extracted_property_count
     }
 
+    await this.prisma.company_assets.update({
+      where: { id: document.id },
+      data: { property_extraction_status: 'processing', property_extraction_error: null },
+    })
+    try {
     const documentText = await this.extractPdfText(document.file_url, document.company_id)
     const documentImages = await this.prisma.company_assets.findMany({
       where: {
@@ -353,17 +358,14 @@ export class MediaIntelligenceService {
         source_ref: String(document.id),
         file_type: 'image',
       },
-      orderBy: { created_at: 'asc' },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       take: 20,
     })
 
-    // Cloudflare Workers AI does not accept application/pdf file parts. For
-    // scanned brochures, use the page/embedded images extracted at upload
-    // time. If neither text nor images are available, finish cleanly instead
-    // of repeatedly sending an unsupported raw PDF every hour.
+    // A PDF with no readable text and no extracted page images indicates an
+    // extraction failure, not a successfully indexed document.
     if (!documentText && !documentImages.length) {
-      await this.completeDocumentIndex(document, 0, notify)
-      return 0
+      throw new Error('PDF extraction produced no usable text or page images')
     }
 
     const extracted: ExtractedProperty[] = []
@@ -379,7 +381,7 @@ export class MediaIntelligenceService {
           system: this.propertyExtractionPrompt(),
           ...(pageText
             ? {
-                prompt: `Extract only the distinct property listings explicitly stated on this rendered brochure page from ${document.file_name}. The page screenshot is Image 1. Set image_indices to [1] only for a property listed on this page; otherwise return an empty properties array.\n\nPage text:\n${pageText}\n\n/no_think`,
+                prompt: `Extract only the distinct property listings explicitly stated on this rendered brochure page from ${document.file_name}. The page screenshot is Image 1. Text alone cannot establish a photograph relationship. Set image_indices to [].\n\nPage text:\n${pageText}\n\n/no_think`,
               }
             : {
                 messages: [
@@ -421,8 +423,8 @@ export class MediaIntelligenceService {
         extracted.push(
           ...parsed.map(property => ({
             ...property,
-            image_indices: Array.isArray(property.image_indices)
-              ? property.image_indices.map(index => Number(index) + offset)
+            image_indices: !pageText && Array.isArray(property.image_indices)
+              ? property.image_indices.filter(index => index === 1).map(() => offset + 1)
               : [],
           })),
         )
@@ -452,10 +454,21 @@ export class MediaIntelligenceService {
         )
       }
     }
-    const saved = await this.saveDocumentProperties(document, extracted)
+    const saved = await this.saveDocumentProperties(document, extracted, documentImages)
     await this.reconcileCompanyProperties(document.company_id)
     await this.completeDocumentIndex(document, saved, notify)
     return saved
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'PDF extraction failed'
+      await this.prisma.company_assets.update({
+        where: { id: document.id },
+        data: {
+          property_extraction_status: 'failed',
+          property_extraction_error: message.slice(0, 1000),
+        },
+      })
+      throw error
+    }
   }
 
   private async completeDocumentIndex(
@@ -471,22 +484,28 @@ export class MediaIntelligenceService {
       where: { id: document.id },
       data: {
         property_extracted_at: new Date(),
+        property_extraction_status: 'completed',
+        property_extraction_error: null,
         extracted_property_count: saved,
       },
     })
     if (notify) {
-      await this.notifications.create({
-        companyId: document.company_id,
-        type: 'property_indexed',
-        severity: saved ? 'success' : 'info',
-        title: saved
-          ? `${saved} propert${saved === 1 ? 'y' : 'ies'} extracted`
-          : 'PDF indexing completed',
-        message: saved
-          ? `${document.file_name} was converted into deduplicated Property Vault records.`
-          : `${document.file_name} did not contain a new identifiable property listing.`,
-        entity: 'property',
-      })
+      try {
+        await this.notifications.create({
+          companyId: document.company_id,
+          type: 'property_indexed',
+          severity: saved ? 'success' : 'info',
+          title: saved
+            ? `${saved} propert${saved === 1 ? 'y' : 'ies'} extracted`
+            : 'PDF indexing completed',
+          message: saved
+            ? `${document.file_name} was converted into deduplicated Property Vault records.`
+            : `${document.file_name} did not contain a new identifiable property listing.`,
+          entity: 'property',
+        })
+      } catch (error) {
+        this.logger.warn(`PDF ${document.id} indexed but notification failed: ${error?.message || 'unknown error'}`)
+      }
     }
   }
 
@@ -496,29 +515,12 @@ export class MediaIntelligenceService {
       company_id: number
     },
     extracted: ExtractedProperty[],
+    children: Array<{ file_url: string }>,
   ): Promise<number> {
-    // A successful extraction replaces only mappings derived from this PDF.
-    // This clears historic bad pairings while leaving manual/other-source
-    // property media untouched.
-    await this.prisma.properties.updateMany({
-      where: {
-        company_id: document.company_id,
-        source_asset_id: document.id,
-      },
-      data: { image_urls: null },
-    })
     const current = await this.prisma.properties.findMany({
       where: {
         company_id: document.company_id,
         status: { not: 'hidden' },
-      },
-    })
-    const children = await this.prisma.company_assets.findMany({
-      where: {
-        company_id: document.company_id,
-        source: 'document-extract',
-        source_ref: String(document.id),
-        file_type: 'image',
       },
     })
     let saved = 0
@@ -536,11 +538,16 @@ export class MediaIntelligenceService {
       )
       const images = this.imagesForExtractedProperty(property, children)
       if (duplicate) {
+        if (duplicate.source_asset_id == null || duplicate.manually_edited_at) {
+          // Count the recognized listing without changing the curated row.
+          saved++
+          continue
+        }
         const mergedImages = [
           ...new Set([...this.urls(duplicate.image_urls), ...images]),
         ]
         await this.prisma.properties.update({
-          where: { id: duplicate.id },
+          where: { id: duplicate.id, company_id: document.company_id, manually_edited_at: null },
           data: {
             description: this.richerText(
               duplicate.description,
@@ -610,73 +617,18 @@ export class MediaIntelligenceService {
 
   private imagesForExtractedProperty(
     property: ExtractedProperty,
-    children: Array<{
-      file_url: string
-      file_name: string
-      description: string | null
-      ai_summary: string | null
-      ai_tags: string | null
-    }>,
+    children: Array<{ file_url: string }>,
   ): string[] {
-    const explicit = Array.isArray(property.image_indices)
-      ? [
-          ...new Set(
-            property.image_indices
-              .map(value => Math.floor(Number(value)))
-              .filter(value => value >= 1 && value <= children.length),
-          ),
-        ].map(value => children[value - 1].file_url)
+    return Array.isArray(property.image_indices)
+      ? [...new Set(property.image_indices
+          .filter(value => Number.isInteger(value) && value >= 1 && value <= children.length)
+          .map(value => children[value - 1].file_url))]
       : []
-    if (explicit.length) return explicit
-    const genericTokens = new Set([
-      'apartment',
-      'bedroom',
-      'brochure',
-      'detached',
-      'duplex',
-      'fully',
-      'house',
-      'image',
-      'property',
-    ])
-    const tokens = new Set(
-      [property.title, property.location, property.property_type]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter(token => token.length > 3 && !genericTokens.has(token)),
-    )
-    const scored = children
-      .map(child => {
-        const text = [
-          child.file_name,
-          child.description,
-          child.ai_summary,
-          child.ai_tags,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        const score = [...tokens].filter(token => text.includes(token)).length
-        return { url: child.file_url, score }
-      })
-      .sort((a, b) => b.score - a.score)
-    const bestScore = scored[0]?.score || 0
-    const matched = scored
-      .filter(item => bestScore >= 2 && item.score === bestScore)
-      .map(item => item.url)
-    if (matched.length) return matched
-
-    // PDF object order is not reliably page order. If neither the model nor
-    // indexed media metadata establishes the relationship, keep the image
-    // unassigned rather than coupling a listing to the wrong photograph.
-    return []
   }
 
   async reconcileCompanyProperties(companyId: number): Promise<number> {
     const properties = await this.prisma.properties.findMany({
-      where: { company_id: companyId, status: { not: 'hidden' } },
+      where: { company_id: companyId, status: { not: 'hidden' }, source_asset_id: { not: null }, manually_edited_at: null },
       orderBy: { id: 'asc' },
     })
     const keepers: typeof properties = []
@@ -727,13 +679,13 @@ export class MediaIntelligenceService {
           data: { property_id: keeper.id },
         }),
         this.prisma.properties.update({
-          where: { id: keeper.id },
+          where: { id: keeper.id, company_id: companyId, manually_edited_at: null },
           data: merged,
         }),
         // Keep the redundant source row recoverable for audit/manual review,
         // but remove it from chat matching and content rotation.
         this.prisma.properties.update({
-          where: { id: candidate.id },
+          where: { id: candidate.id, company_id: companyId, manually_edited_at: null },
           data: { status: 'hidden' },
         }),
       ])
@@ -866,13 +818,15 @@ export class MediaIntelligenceService {
   }
 
   private integer(value?: number | null): number | null {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : null
+    if (value == null || typeof value !== 'number') return null
+    const parsed = value
+    return Number.isSafeInteger(Math.round(parsed)) && parsed >= 0 ? Math.round(parsed) : null
   }
 
   private bigInt(value?: number | null): bigint | null {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) && parsed >= 0
+    if (value == null || typeof value !== 'number') return null
+    const parsed = value
+    return Number.isSafeInteger(Math.round(parsed)) && parsed >= 0
       ? BigInt(Math.round(parsed))
       : null
   }

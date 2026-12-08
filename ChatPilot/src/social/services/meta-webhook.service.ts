@@ -165,20 +165,25 @@ export class MetaWebhookService {
       normalized.postId,
     )
 
-    const event = await this.safeCreate({
-      company_id: account.company_id,
-      social_account_id: account.id,
-      content_post_id: contentPostId,
-      platform: normalized.platform,
-      event_type: normalized.eventType,
-      external_id: normalized.externalId,
-      external_user_id: normalized.externalUserId,
-      external_user_name: normalized.externalUserName,
-      post_id: normalized.postId,
-      parent_id: normalized.parentId,
-      text: encryptMessage(normalized.text ?? ''),
-      action: SOCIAL_ACTION.RECEIVED,
-    })
+    const event = await this.safeCreate(
+      {
+        company_id: account.company_id,
+        social_account_id: account.id,
+        content_post_id: contentPostId,
+        platform: normalized.platform,
+        event_type: normalized.eventType,
+        external_id: normalized.externalId,
+        external_user_id: normalized.externalUserId,
+        external_user_name: normalized.externalUserName,
+        post_id: normalized.postId,
+        parent_id: normalized.parentId,
+        text: encryptMessage(normalized.text ?? ''),
+        action: SOCIAL_ACTION.RECEIVED,
+      },
+      normalized.eventType === SOCIAL_EVENT_TYPE.COMMENT
+        ? contentPostId
+        : undefined,
+    )
 
     if (!event) return
 
@@ -206,11 +211,6 @@ export class MetaWebhookService {
 
       if (!post) return null
 
-      await this.prisma.content_posts.update({
-        where: { id: post.id },
-        data: { comments_count: { increment: 1 } },
-      })
-
       return post.id
     } catch (error) {
       this.logger.error('Failed to resolve content post', error?.message)
@@ -218,9 +218,23 @@ export class MetaWebhookService {
     }
   }
 
-  private async safeCreate(data: any) {
+  private async safeCreate(
+    data: any,
+    incrementCommentCountForPostId?: number | null,
+  ) {
     try {
-      return await this.prisma.social_events.create({ data })
+      return await this.prisma.$transaction(async tx => {
+        const event = await tx.social_events.create({ data })
+        // Keep the denormalized count in the same transaction as the unique
+        // event insert. Duplicate Meta webhook deliveries roll back both.
+        if (incrementCommentCountForPostId) {
+          await tx.content_posts.update({
+            where: { id: incrementCommentCountForPostId },
+            data: { comments_count: { increment: 1 } },
+          })
+        }
+        return event
+      })
     } catch (error) {
       if (error?.code === 'P2002') return null
       throw error

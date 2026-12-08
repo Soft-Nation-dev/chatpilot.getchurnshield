@@ -78,6 +78,49 @@ describe('ContentAutomationService', () => {
     ).toBe(true)
   })
 
+  it('auto-approves scheduled posts only when the owner-enabled setting is true', async () => {
+    const prisma = {
+      content_automation_settings: {
+        upsert: jest.fn().mockResolvedValue({
+          enabled: true,
+          auto_publish_enabled: true,
+          posts_per_day: 2,
+          posting_times: ['09:00', '18:00'],
+          posting_days: [1, 2, 3, 4, 5, 6, 7],
+          platforms: 'facebook,instagram',
+          min_reuse_days: 14,
+          timezone: 'Africa/Lagos',
+        }),
+      },
+      companies: {
+        findUnique: jest.fn().mockResolvedValue({
+          business_details: { description: 'A trusted Lagos property agency.' },
+        }),
+      },
+      properties: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 42, image_urls: 'https://example.com/home.jpg' },
+        ]),
+      },
+      content_posts: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    }
+    const generator = { generate: jest.fn().mockResolvedValue({ id: 1 }) }
+    const service = new ContentAutomationService(
+      prisma as any,
+      generator as any,
+      notifications as any,
+    )
+
+    await service.planCompany(7)
+
+    expect(generator.generate).toHaveBeenCalledTimes(2)
+    expect(generator.generate.mock.calls.every(call => call[1].autoApprove === true)).toBe(true)
+  })
+
   it('keeps other draft sources running when a property is missing', async () => {
     const prisma = {
       content_automation_settings: {

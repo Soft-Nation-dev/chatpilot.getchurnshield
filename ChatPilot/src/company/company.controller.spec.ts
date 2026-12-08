@@ -16,6 +16,8 @@ describe('CompanyController tenant boundaries', () => {
       canAccessPrivateMedia: jest.fn().mockResolvedValue(true),
       canAccessMedia: jest.fn().mockResolvedValue({ allowed: true, is_public: false }),
       createPreviewUrls: jest.fn().mockResolvedValue({ preview_urls: {}, public_urls: [] }),
+      unregisterExternalMedia: jest.fn().mockResolvedValue({ deleted: 1 }),
+      deleteAsset: jest.fn().mockResolvedValue({ success: true }),
     }
     const contactService = {
       getContactById: jest.fn(),
@@ -140,6 +142,32 @@ describe('CompanyController tenant boundaries', () => {
     await expect(controller.removeSession(req, 7)).rejects.toThrow('Insufficient role')
     await expect(controller.deleteCompany(req, 7, { otp: 'test' })).rejects.toThrow('Insufficient role')
     expect(companyService.updateCompany).not.toHaveBeenCalled()
+  })
+
+  it('denies agents destructive media-library and asset deletion actions', async () => {
+    const { controller, companyService } = buildController()
+    const req = { user: { userId: 1, role: 'agent' } }
+
+    await expect(controller.unregisterMedia(req, 7, { url: 'https://cdn.example.test/media/companies/7/a.jpg' }))
+      .rejects.toThrow('Insufficient role')
+    await expect(controller.deleteAsset(req, 7, 10))
+      .rejects.toThrow('Insufficient role')
+
+    expect(companyService.unregisterExternalMedia).not.toHaveBeenCalled()
+    expect(companyService.deleteAsset).not.toHaveBeenCalled()
+  })
+
+  it('allows workspace managers to remove company media', async () => {
+    const { controller, companyService } = buildController()
+    const req = { user: { userId: 2, role: 'manager' } }
+
+    await expect(controller.unregisterMedia(req, 7, { url: 'https://cdn.example.test/media/companies/7/a.jpg' }))
+      .resolves.toEqual({ deleted: 1 })
+    await expect(controller.deleteAsset(req, 7, 10))
+      .resolves.toEqual({ success: true })
+
+    expect(companyService.unregisterExternalMedia).toHaveBeenCalledWith(7, 'https://cdn.example.test/media/companies/7/a.jpg')
+    expect(companyService.deleteAsset).toHaveBeenCalledWith(7, 10)
   })
 
   it('does not let tenant owners change platform quotas', async () => {

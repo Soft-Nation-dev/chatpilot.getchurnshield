@@ -5,8 +5,10 @@ import {
   forwardRef,
   Logger,
 } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { JwtService } from '@nestjs/jwt'
 import * as bcrypt from 'bcrypt'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { PrismaService } from 'src/prisma/prisma.service'
 import { ConfigsService } from 'src/config/config.service'
 import { SignupDto } from './dto/signup.dto'
@@ -17,8 +19,14 @@ import { ResetPasswordDto } from './dto/reset-password.dto'
 import { AcceptInviteDto } from './dto/accept-invite.dto'
 import { CompanyService } from 'src/company/company.service'
 import { WhatsBaileyService } from 'src/utils/services/whats-bailey.service'
+import { createOtpCode, hashOtp, verifyOtpHash } from 'src/common/otp'
 
-const OTP_TTL_MS = 60 * 1000
+import { digestInvitation, inviteDigestPrefix } from '../common/invitation'
+
+const OTP_TTL_MS = 5 * 60 * 1000
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000
+const OTP_MAX_ATTEMPTS = 5
+const PASSWORD_RESET_PURPOSE = 'password_reset'
 
 @Injectable()
 export class AuthService {
@@ -70,7 +78,7 @@ export class AuthService {
       return { user, company }
     })
 
-    return this.generateTokens(result.user)
+    return this.issueTokens(result.user)
   }
 
   async login(dto: LoginDto) {
@@ -115,7 +123,7 @@ export class AuthService {
       select: { id: true },
     })
 
-    return this.generateTokens(user)
+    return this.issueTokens(user)
   }
 
   async refresh(refreshToken: string) {
@@ -133,6 +141,7 @@ export class AuthService {
           role: true,
           status: true,
           token_version: true,
+          refresh_token_hash: true,
           company: {
             select: {
               account_status: true,
@@ -146,14 +155,64 @@ export class AuthService {
       if (!user || user.status !== 'active') {
         throw new UnauthorizedException('Invalid refresh token')
       }
-
       if (payload.tv !== undefined && payload.tv !== user.token_version) {
         throw new UnauthorizedException('Invalid refresh token')
       }
-
       this.assertCompanyAccess(user.company)
 
-      return this.generateTokens(user)
+      const incomingHash = this.refreshTokenDigest(refreshToken)
+      const tokens = this.generateTokens(user)
+      const nextHash = this.refreshTokenDigest(tokens.refresh_token)
+
+      if (user.refresh_token_hash) {
+        if (!this.matchesRefreshHash(user.refresh_token_hash, incomingHash)) {
+          // A signed token that no longer matches the stored hash is a replay.
+          // Revoke the current token family so a stolen old token cannot keep
+          // rotating alongside the legitimate session.
+          await this.prisma.users.updateMany({
+            where: {
+              id: user.id,
+              token_version: user.token_version,
+              refresh_token_hash: user.refresh_token_hash,
+            },
+            data: {
+              token_version: { increment: 1 },
+              refresh_token_hash: null,
+              revoked_at: new Date(),
+            },
+          })
+          throw new UnauthorizedException('Refresh token reuse detected')
+        }
+        const rotated = await this.prisma.users.updateMany({
+          where: {
+            id: user.id,
+            status: 'active',
+            token_version: user.token_version,
+            refresh_token_hash: user.refresh_token_hash,
+          },
+          data: { refresh_token_hash: nextHash },
+        })
+        if (rotated.count !== 1) {
+          throw new UnauthorizedException('Refresh token has already been used')
+        }
+      } else {
+        // One-time migration path for refresh tokens issued before hash storage
+        // was introduced. The first successful refresh binds the token family.
+        const upgraded = await this.prisma.users.updateMany({
+          where: {
+            id: user.id,
+            status: 'active',
+            token_version: user.token_version,
+            refresh_token_hash: null,
+          },
+          data: { refresh_token_hash: nextHash },
+        })
+        if (upgraded.count !== 1) {
+          throw new UnauthorizedException('Refresh token has already been used')
+        }
+      }
+
+      return tokens
     } catch {
       throw new UnauthorizedException('Invalid refresh token')
     }
@@ -186,6 +245,7 @@ export class AuthService {
             business_details: true,
             account_status: true,
             subscription_plan: true,
+            subscription_cycle: true,
             subscription_status: true,
             subscription_started_at: true,
             subscription_expires_at: true,
@@ -204,84 +264,130 @@ export class AuthService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
+    // Keep the response identical for known and unknown phone numbers.
+    const genericResponse = {
+      success: true,
+      message:
+        'If an account exists for this phone number, a verification code will be sent.',
+    }
+    let otpSecret: string
+    try {
+      otpSecret = this.configsService.otpHashSecret
+    } catch {
+      this.logger.warn('Password recovery is unavailable because OTP hashing is not configured')
+      return genericResponse
+    }
     const user = await this.prisma.users.findUnique({
       where: { phone: dto.phone },
       select: { id: true, phone: true },
     })
+    if (!user) return genericResponse
 
-    if (!user) {
-      throw new UnauthorizedException('No account found with this phone number')
-    }
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString()
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS)
-
-    try {
-      await this.prisma.users.update({
-        where: { phone: dto.phone },
-        data: { otp_code: otp, otp_expires_at: expiresAt },
+    const now = new Date()
+    const otp = createOtpCode()
+    // Serialize issuance per user so concurrent requests cannot bypass cooldown.
+    const challenge = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${user.id} FOR UPDATE`
+      const recentChallenge = await tx.auth_challenges.findFirst({
+        where: {
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          consumed_at: null,
+          created_at: { gte: new Date(now.getTime() - OTP_RESEND_COOLDOWN_MS) },
+        },
+        orderBy: { created_at: 'desc' },
         select: { id: true },
       })
-    } catch (error) {
-      this.logger.error('Failed to store OTP in database', error?.message)
-      throw new UnauthorizedException(
-        'Password reset is temporarily unavailable. Please try again later.',
-      )
-    }
+      if (recentChallenge) return null
 
-    // Send OTP via Company 1's WhatsApp
+      await tx.auth_challenges.updateMany({
+        where: {
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          consumed_at: null,
+        },
+        data: { consumed_at: now },
+      })
+
+      return tx.auth_challenges.create({
+        data: {
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          code_hash: hashOtp(otp, otpSecret),
+          expires_at: new Date(now.getTime() + OTP_TTL_MS),
+          max_attempts: OTP_MAX_ATTEMPTS,
+        },
+        select: { id: true },
+      })
+    })
+    if (!challenge) return genericResponse
+
     try {
-      const company = await this.companyService.findById(1)
-      if (company) {
-        await this.whatsBaileyService.sendMessage(
-          company,
-          Number(dto.phone),
-          `Your ChatPilot verification code is: *${otp}*\n\nThis code expires in 1 minute. Do not share it with anyone.`,
-        )
-      } else {
-        this.logger.error('Company 1 not found for OTP sending')
-        throw new Error('OTP service unavailable')
-      }
-    } catch (error) {
-      this.logger.error('Failed to send OTP via WhatsApp', error?.message)
-      throw new UnauthorizedException(
-        'Failed to send OTP. Please make sure your WhatsApp number is correct.',
+      const deliveryCompany = await this.companyService.findById(
+        this.configsService.otpDeliveryCompanyId,
       )
+      if (!deliveryCompany) throw new Error('OTP delivery is not configured')
+      await this.whatsBaileyService.sendMessage(
+        deliveryCompany,
+        Number(dto.phone),
+        `Your ChatPilot password reset code is: *${otp}*\n\nThis code expires in 5 minutes. Do not share it with anyone.`,
+      )
+    } catch {
+      await this.prisma.auth_challenges.updateMany({
+        where: { id: challenge.id, consumed_at: null },
+        data: { consumed_at: new Date() },
+      })
+      // Never log delivery exceptions: provider errors can contain destination data.
+      this.logger.warn('Password recovery code delivery failed')
     }
 
-    return { success: true, message: 'OTP sent to your WhatsApp' }
+    return genericResponse
   }
 
   async verifyOtp(dto: VerifyOtpDto) {
-    let user: {
-      id: number
-      phone: string
-      otp_code: string | null
-      otp_expires_at: Date | null
-    } | null
+    const user = await this.prisma.users.findUnique({
+      where: { phone: dto.phone },
+      select: { id: true },
+    })
+    if (!user) throw new UnauthorizedException('Invalid or expired OTP')
 
-    try {
-      user = await this.prisma.users.findUnique({
-        where: { phone: dto.phone },
-        select: { id: true, phone: true, otp_code: true, otp_expires_at: true },
-      })
-    } catch (error) {
-      this.logger.error('Failed to verify OTP - database error', error?.message)
-      throw new UnauthorizedException(
-        'OTP verification is temporarily unavailable. Please try again later.',
-      )
-    }
-
-    if (!user) {
-      throw new UnauthorizedException('No account found with this phone number')
-    }
+    const now = new Date()
+    const challenge = await this.prisma.auth_challenges.findFirst({
+      where: {
+        user_id: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      orderBy: { created_at: 'desc' },
+    })
+    if (!challenge) throw new UnauthorizedException('Invalid or expired OTP')
 
     if (
-      !user.otp_code ||
-      !user.otp_expires_at ||
-      user.otp_code !== dto.otp ||
-      user.otp_expires_at < new Date()
+      !verifyOtpHash(dto.otp, challenge.code_hash, this.configsService.otpHashSecret)
     ) {
+      await this.prisma.auth_challenges.updateMany({
+        where: {
+          id: challenge.id,
+          consumed_at: null,
+          attempts: { lt: OTP_MAX_ATTEMPTS },
+        },
+        data: { attempts: { increment: 1 } },
+      })
+      throw new UnauthorizedException('Invalid or expired OTP')
+    }
+
+    const verified = await this.prisma.auth_challenges.updateMany({
+      where: {
+        id: challenge.id,
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      data: { verified_at: now },
+    })
+    if (verified.count !== 1) {
       throw new UnauthorizedException('Invalid or expired OTP')
     }
 
@@ -289,66 +395,80 @@ export class AuthService {
   }
 
   async resetPassword(dto: ResetPasswordDto) {
-    let user: {
-      id: number
-      phone: string
-      otp_code: string | null
-      otp_expires_at: Date | null
-    } | null
+    const user = await this.prisma.users.findUnique({
+      where: { phone: dto.phone },
+      select: { id: true },
+    })
+    if (!user) throw new UnauthorizedException('Invalid or expired OTP')
 
-    try {
-      user = await this.prisma.users.findUnique({
-        where: { phone: dto.phone },
-        select: { id: true, phone: true, otp_code: true, otp_expires_at: true },
-      })
-    } catch (error) {
-      this.logger.error(
-        'Failed to reset password - database error',
-        error?.message,
-      )
-      throw new UnauthorizedException(
-        'Password reset is temporarily unavailable. Please try again later.',
-      )
-    }
-
-    if (!user) {
-      throw new UnauthorizedException('No account found with this phone number')
-    }
+    const now = new Date()
+    const challenge = await this.prisma.auth_challenges.findFirst({
+      where: {
+        user_id: user.id,
+        purpose: PASSWORD_RESET_PURPOSE,
+        verified_at: { not: null },
+        consumed_at: null,
+        expires_at: { gt: now },
+        attempts: { lt: OTP_MAX_ATTEMPTS },
+      },
+      orderBy: { created_at: 'desc' },
+    })
+    if (!challenge) throw new UnauthorizedException('Invalid or expired OTP')
 
     if (
-      !user.otp_code ||
-      !user.otp_expires_at ||
-      user.otp_code !== dto.otp ||
-      user.otp_expires_at < new Date()
+      !verifyOtpHash(dto.otp, challenge.code_hash, this.configsService.otpHashSecret)
     ) {
+      await this.prisma.auth_challenges.updateMany({
+        where: {
+          id: challenge.id,
+          consumed_at: null,
+          attempts: { lt: OTP_MAX_ATTEMPTS },
+        },
+        data: { attempts: { increment: 1 } },
+      })
       throw new UnauthorizedException('Invalid or expired OTP')
     }
 
     const hashedPassword = await bcrypt.hash(dto.new_password, 10)
+    await this.prisma.$transaction(async tx => {
+      // Conditional consumption makes concurrent reset/replay attempts single-use.
+      const consumed = await tx.auth_challenges.updateMany({
+        where: {
+          id: challenge.id,
+          user_id: user.id,
+          purpose: PASSWORD_RESET_PURPOSE,
+          code_hash: challenge.code_hash,
+          verified_at: { not: null },
+          consumed_at: null,
+          expires_at: { gt: now },
+          attempts: { lt: OTP_MAX_ATTEMPTS },
+        },
+        data: { consumed_at: now },
+      })
+      if (consumed.count !== 1) {
+        throw new UnauthorizedException('Invalid or expired OTP')
+      }
 
-    try {
-      await this.prisma.users.update({
-        where: { phone: dto.phone },
+      await tx.users.update({
+        where: { id: user.id },
         data: {
           password: hashedPassword,
-          otp_code: null,
-          otp_expires_at: null,
+          token_version: { increment: 1 },
+          refresh_token_hash: null,
         },
         select: { id: true },
       })
-    } catch (error) {
-      this.logger.error('Failed to update password in database', error?.message)
-      throw new UnauthorizedException(
-        'Password reset is temporarily unavailable. Please try again later.',
-      )
-    }
+    })
 
     return { success: true, message: 'Password reset successfully' }
   }
 
   async acceptInvite(dto: AcceptInviteDto) {
+    if (dto.token.startsWith(inviteDigestPrefix)) {
+      throw new UnauthorizedException('Invalid or already used invitation')
+    }
     const user = await this.prisma.users.findFirst({
-      where: { invite_token: dto.token },
+      where: { invite_token: { in: [digestInvitation(dto.token), dto.token] } },
       select: {
         id: true,
         phone: true,
@@ -357,6 +477,7 @@ export class AuthService {
         status: true,
         token_version: true,
         invite_expires_at: true,
+        invite_token: true,
       },
     })
 
@@ -370,24 +491,27 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(dto.password, 10)
 
-    const updated = await this.prisma.users.update({
-      where: { id: user.id },
-      data: {
-        password: hashedPassword,
-        status: 'active',
-        invite_token: null,
-        invite_expires_at: null,
-      },
-      select: {
-        id: true,
-        phone: true,
-        company_id: true,
-        role: true,
-        token_version: true,
-      },
+    return this.prisma.$transaction(async tx => {
+      const accepted = await tx.users.updateMany({
+        where: {
+          id: user.id,
+          status: 'invited',
+          invite_token: user.invite_token,
+          invite_expires_at: { gt: new Date() },
+          token_version: user.token_version,
+        },
+        data: {
+          password: hashedPassword,
+          status: 'active',
+          invite_token: null,
+          invite_expires_at: null,
+        },
+      })
+      if (accepted.count !== 1) {
+        throw new UnauthorizedException('Invalid or already used invitation')
+      }
+      return this.startTokenFamily(tx, user.id, user.token_version)
     })
-
-    return this.generateTokens(updated)
   }
 
   private generateTokens(user: {
@@ -410,12 +534,64 @@ export class AuthService {
       expiresIn: '15m',
     })
 
-    const refresh_token = this.jwtService.sign(payload, {
-      secret: this.configsService.jwtRefreshSecret,
-      expiresIn: '7d',
-    })
+    const refresh_token = this.jwtService.sign(
+      { ...payload, jti: randomUUID() },
+      {
+        secret: this.configsService.jwtRefreshSecret,
+        expiresIn: '7d',
+      },
+    )
 
     return { access_token, refresh_token }
+  }
+
+  private async issueTokens(user: {
+    id: number
+    phone: string
+    company_id: number
+    role: string
+    token_version: number
+  }) {
+    // A fresh login starts a new single-device refresh-token family. Increment
+    // the token version first so an older device's token is rejected as stale,
+    // rather than being mistaken for a replay of the new session.
+    return this.prisma.$transaction(tx =>
+      this.startTokenFamily(tx, user.id, user.token_version),
+    )
+  }
+
+  private async startTokenFamily(tx: Prisma.TransactionClient, id: number, version: number) {
+    const claimed = await tx.users.updateMany({
+      where: { id, status: 'active', token_version: version },
+      data: { token_version: { increment: 1 }, refresh_token_hash: null },
+    })
+    if (claimed.count !== 1) throw new UnauthorizedException('Please sign in again')
+
+    const current = await tx.users.findUniqueOrThrow({
+      where: { id },
+      select: { id: true, phone: true, company_id: true, role: true, token_version: true },
+    })
+    const tokens = this.generateTokens(current)
+    await tx.users.update({
+      where: { id },
+      data: { refresh_token_hash: this.refreshTokenDigest(tokens.refresh_token) },
+      select: { id: true },
+    })
+    return tokens
+  }
+
+  private refreshTokenDigest(token: string): string {
+    return createHash('sha256').update(token).digest('hex')
+  }
+
+  private matchesRefreshHash(stored: string, incoming: string): boolean {
+    const storedBytes = Buffer.from(stored, 'hex')
+    const incomingBytes = Buffer.from(incoming, 'hex')
+    return (
+      storedBytes.length === 32 &&
+      incomingBytes.length === 32 &&
+      timingSafeEqual(storedBytes, incomingBytes)
+    )
   }
 
   private assertCompanyAccess(company: {

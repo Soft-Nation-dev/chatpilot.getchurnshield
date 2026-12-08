@@ -39,15 +39,17 @@ export class PropertyService {
     await this.detail(companyId, propertyId)
     await this.assertOwnedMedia(companyId, dto)
     const property = await this.prisma.properties.update({
-      where: { id: propertyId },
-      data: this.toData(dto),
+      where: { id: propertyId, company_id: companyId },
+      data: { ...this.toData(dto), manually_edited_at: new Date() },
     })
     return this.withPreviewUrls(property)
   }
 
   async remove(companyId: number, propertyId: number) {
-    await this.detail(companyId, propertyId)
-    await this.prisma.properties.delete({ where: { id: propertyId } })
+    const deleted = await this.prisma.properties.deleteMany({
+      where: { id: propertyId, company_id: companyId },
+    })
+    if (deleted.count !== 1) throw new NotFoundException('Property not found')
     return { deleted: true }
   }
 
