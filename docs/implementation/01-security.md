@@ -94,3 +94,5 @@ This is a source-level inventory, not a complete authorization acceptance. Remai
 The old status update filtered by WhatsApp message ID alone, while message ID uniqueness is per contact. The gateway now attaches its socket's session ID. The database update joins the contact's company and requires its unique session ID. Missing session IDs are rejected. Deploy the compatible gateway first in staging and verify two tenants with overlapping IDs.
 
 Property deletion requires manager or owner access and scopes the database mutation to the workspace. AI tool start/completion/error logs now contain operation and internal IDs instead of customer details or tool inputs. Regression coverage checks permitted roles and agent refusal.
+
+The standalone queue dashboard now uses the same configured username and password check as the embedded dashboard. Missing credentials disable access. Rotate any reused legacy credential before release.
