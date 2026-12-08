@@ -121,3 +121,5 @@ Activation now conditionally consumes a still-valid invitation in the same trans
 Added a PostgreSQL concurrency test for two simultaneous acceptances of one invitation. It checks one activation, one token-version increment, rejection of the other acceptance and persistence of the winning refresh digest.
 
 Team role changes and revocations now lock the workspace before rechecking the actor and counting active owners. Changes to role or phone visibility invalidate the member’s current session. Restore requires a revoked member. The PostgreSQL suite exercises simultaneous mutual revocations.
+
+Browser storage review: `frontend/src/lib/auth.ts` stores both access and refresh tokens in localStorage. Same-origin JavaScript can read both. Moving refresh credentials to a server-set HttpOnly cookie requires coordinated login, refresh, logout, origin and cross-site request checks before release.

@@ -33,9 +33,15 @@ export class BuyerFinderClassifierService {
   async classify(commentId: number) {
     const comment = await this.prisma.buyer_finder_comments.findUnique({
       where: { id: commentId },
-      include: { post: { include: { account: true } } },
+      include: { post: { include: { account: true } }, candidate: true },
     })
-    if (!comment || comment.status === 'classified') return null
+    if (!comment) return null
+    if (comment.status === 'classified') {
+      if (comment.candidate?.is_high_intent && comment.candidate.status === 'qualified') {
+        await this.allocation.allocate(comment.candidate.id)
+      }
+      return comment.candidate
+    }
 
     const text = comment.comment_text.trim()
     const phoneText = extractPhone(text, comment.author_bio || '')

@@ -173,7 +173,17 @@ export class BuyerFinderIngestionService {
       },
       orderBy: [{ last_scanned_at: 'asc' }, { id: 'asc' }],
     })
-    const commentIds: number[] = []
+    // A prior scan may have committed its checkpoint before Redis accepted the jobs.
+    const pending = await this.prisma.buyer_finder_comments.findMany({
+      where: {
+        status: 'pending',
+        post: { account_id: { in: accounts.map(account => account.id) } },
+      },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+      take: 250,
+      select: { id: true },
+    })
+    const commentIds = pending.map(comment => comment.id)
     let posts = 0
     let backfilledAccounts = 0
     let revisitedPosts = 0

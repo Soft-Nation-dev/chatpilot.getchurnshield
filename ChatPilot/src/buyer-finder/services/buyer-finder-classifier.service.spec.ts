@@ -47,6 +47,18 @@ describe('BuyerFinderClassifierService', () => {
     }
   }
 
+  it('resumes allocation after a retry without classifying the same comment again', async () => {
+    const setup = serviceFor({
+      ...comment('Is this still available?'),
+      status: 'classified',
+      candidate: { id: 22, status: 'qualified', is_high_intent: true },
+    })
+    await setup.service.classify(11)
+    expect(setup.generate).not.toHaveBeenCalled()
+    expect(setup.tx.buyer_finder_candidates.upsert).not.toHaveBeenCalled()
+    expect(setup.allocation.allocate).toHaveBeenCalledWith(22)
+  })
+
   it('rejects praise without spending an AI request', async () => {
     const setup = serviceFor(comment('Beautiful house!'))
     const result = await setup.service.classify(11)
