@@ -26,7 +26,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ci" --health-interval 5s
+          --health-cmd "pg_isready -U ci -d churnshield_ci" --health-interval 5s
           --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/churnshield_ci
@@ -55,6 +55,7 @@ jobs:
           CREATE TABLE contacts (id SERIAL PRIMARY KEY);
           CREATE TABLE messages (
             id SERIAL PRIMARY KEY, contact_id INTEGER REFERENCES contacts(id), message TEXT,
+            sender_phone BIGINT, sent_at TIMESTAMP DEFAULT now(), is_read BOOLEAN DEFAULT false,
             image_url TEXT, message_type TEXT, author_type TEXT, processed BOOLEAN,
             original_message_type TEXT, wb_id TEXT, delivery_status TEXT,
             delivery_updated_at TIMESTAMPTZ, exclude_from_ai BOOLEAN
@@ -63,7 +64,13 @@ jobs:
             id SERIAL PRIMARY KEY, phone TEXT UNIQUE NOT NULL, company_id INTEGER NOT NULL REFERENCES companies(id),
             password TEXT NOT NULL, status TEXT NOT NULL, role TEXT NOT NULL, invite_token TEXT,
             invite_expires_at TIMESTAMPTZ, token_version INTEGER NOT NULL DEFAULT 0,
-            refresh_token_hash TEXT, updated_at TIMESTAMPTZ
+            refresh_token_hash TEXT, updated_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now(),
+            full_name TEXT, revoked_at TIMESTAMPTZ, invited_by INTEGER, last_login_at TIMESTAMPTZ,
+            can_view_contact_phone BOOLEAN DEFAULT false
+          );
+          CREATE TABLE audit_logs (
+            id SERIAL PRIMARY KEY, company_id INTEGER NOT NULL, user_id INTEGER, action TEXT NOT NULL,
+            entity TEXT, entity_id TEXT, meta JSONB, ip TEXT, created_at TIMESTAMPTZ DEFAULT now()
           );
           SQL
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261207140000_add_billing_transactions/migration.sql
