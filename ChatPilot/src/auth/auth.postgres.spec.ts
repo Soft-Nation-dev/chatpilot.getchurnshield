@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { JwtService } from '@nestjs/jwt'
 import { UnauthorizedException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+import { digestInvitation } from '../common/invitation'
 import { TeamService } from '../team/team.service'
 import { AuthService } from './auth.service'
 
@@ -27,7 +28,7 @@ databaseSuite('invitation acceptance on PostgreSQL', () => {
     `
     await db.$executeRaw`
       INSERT INTO users(phone, company_id, password, status, role, invite_token, invite_expires_at)
-      VALUES ('fixture-invite', ${workspace.id}, '', 'invited', 'agent', ${token}, now() + interval '1 minute')
+      VALUES ('fixture-invite', ${workspace.id}, '', 'invited', 'agent', ${digestInvitation(token)}, now() + interval '1 minute')
     `
     const accept = () => auth.acceptInvite({ token, password: 'fixture-password' })
     const results = await Promise.allSettled([accept(), accept()])

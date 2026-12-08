@@ -21,6 +21,8 @@ import { CompanyService } from 'src/company/company.service'
 import { WhatsBaileyService } from 'src/utils/services/whats-bailey.service'
 import { createOtpCode, hashOtp, verifyOtpHash } from 'src/common/otp'
 
+import { digestInvitation, inviteDigestPrefix } from '../common/invitation'
+
 const OTP_TTL_MS = 5 * 60 * 1000
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000
 const OTP_MAX_ATTEMPTS = 5
@@ -462,8 +464,11 @@ export class AuthService {
   }
 
   async acceptInvite(dto: AcceptInviteDto) {
+    if (dto.token.startsWith(inviteDigestPrefix)) {
+      throw new UnauthorizedException('Invalid or already used invitation')
+    }
     const user = await this.prisma.users.findFirst({
-      where: { invite_token: dto.token },
+      where: { invite_token: { in: [digestInvitation(dto.token), dto.token] } },
       select: {
         id: true,
         phone: true,
@@ -472,6 +477,7 @@ export class AuthService {
         status: true,
         token_version: true,
         invite_expires_at: true,
+        invite_token: true,
       },
     })
 
@@ -490,7 +496,7 @@ export class AuthService {
         where: {
           id: user.id,
           status: 'invited',
-          invite_token: dto.token,
+          invite_token: user.invite_token,
           invite_expires_at: { gt: new Date() },
           token_version: user.token_version,
         },

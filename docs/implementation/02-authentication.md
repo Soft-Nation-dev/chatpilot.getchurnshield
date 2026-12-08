@@ -123,3 +123,5 @@ Added a PostgreSQL concurrency test for two simultaneous acceptances of one invi
 Team role changes and revocations now lock the workspace before rechecking the actor and counting active owners. Changes to role or phone visibility invalidate the member’s current session. Restore requires a revoked member. The PostgreSQL suite exercises simultaneous mutual revocations.
 
 Browser storage review: `frontend/src/lib/auth.ts` stores both access and refresh tokens in localStorage. Same-origin JavaScript can read both. Moving refresh credentials to a server-set HttpOnly cookie requires coordinated login, refresh, logout, origin and cross-site request checks before release.
+
+New team invitations store a SHA-256 digest of the random invitation code. Existing unexpired invitations can still be accepted once. A stored digest is rejected as an invitation credential. Concurrent acceptance is covered on PostgreSQL.

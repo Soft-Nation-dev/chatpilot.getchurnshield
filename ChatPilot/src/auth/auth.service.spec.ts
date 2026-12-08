@@ -189,11 +189,19 @@ describe('AuthService refresh-token rotation', () => {
 
 
 describe('AuthService invitation consumption', () => {
+  it('rejects a stored invitation digest as a credential', async () => {
+    const prisma = { users: { findFirst: jest.fn() } }
+    const service = new AuthService(prisma as any, {} as any, {} as any, {} as any, {} as any)
+    await expect(service.acceptInvite({ token: 'sha256:' + 'a'.repeat(64), password: 'test-password' }))
+      .rejects.toThrow('Invalid or already used invitation')
+    expect(prisma.users.findFirst).not.toHaveBeenCalled()
+  })
+
   it('requires the invitation to remain valid when activation is written', async () => {
     const users = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) }
     const prisma = {
       users: { findFirst: jest.fn().mockResolvedValue({
-        id: 8, status: 'invited', token_version: 3,
+        id: 8, status: 'invited', token_version: 3, invite_token: 'test-invite',
         invite_expires_at: new Date(Date.now() + 60000),
       }) },
       $transaction: jest.fn(async callback => callback({ users })),

@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
+import { digestInvitation } from '../common/invitation'
 import { randomBytes } from 'node:crypto'
 import * as bcrypt from 'bcrypt'
 import { PrismaService } from 'src/prisma/prisma.service'
@@ -77,7 +78,7 @@ export class TeamService {
         status: 'invited',
         can_view_contact_phone: false,
         invited_by: actorId,
-        invite_token: token,
+        invite_token: digestInvitation(token),
         invite_expires_at: expiresAt,
       },
       select: TEAM_SELECT,

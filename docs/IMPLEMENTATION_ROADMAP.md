@@ -275,3 +275,18 @@ Run [47912740345](https://github.com/Soft-Nation-dev/chatpilot.getchurnshield/ac
 | 2026-12-08 | Groups 1, 2 and 4 security and CI repair | cloud-work | Previous API run 47913751522 failed | Move the outbound claim into the queued-send path and let PrismaPg own its connection pool. Require manager/owner for property deletion, enforce tenant ID in the delete, and omit personal tool arguments from AI tool logs. |
 
 | 2026-12-08 | Group 2 team membership | cloud-work | PostgreSQL concurrency test added | Serialize owner changes, recheck active owner authority, protect the last owner and invalidate sessions when role or contact visibility changes. |
+
+## 8 December release review
+
+| Group | Branch implementation and remaining evidence |
+| --- | --- |
+| 1 Security | Owner-only billing and workspace-scoped property deletion implemented. Complete nested-resource authorization tests and private-media checks across two staging tenants. |
+| 2 Authentication | Owner changes serialized and invitation credentials digested. Browser refresh-token storage, full log review and migration acceptance remain open. |
+| 3 Infrastructure | Encrypted disposable PostgreSQL restore covered in CI. Staging restore, rollback rehearsal, backup retention and monitoring acceptance remain open. |
+| 4 WhatsApp | Queued replies and follow-ups reserve outbound parts. Verify device reconnect and reconcile sends that lost their provider acknowledgement. |
+| 5 Property media | Extraction failures and manual edits have explicit handling. Mixed PDFs, job-wide limits, historical edits and orphan cleanup remain open. |
+| 6 AI automation | Booking, cancellation and property-media actions use persistent receipts. Unknown provider outcomes require reconciliation. |
+| 7 Buyer Finder | Scans recover persisted pending comments from eligible accounts. Retried qualification resumes allocation. Opt-outs, provenance and exhausted retries remain open. |
+| 8 Social publishing | Duplicate Meta events and concurrent publication are guarded. Interrupted external publications need provider verification before retry. |
+| 9 Billing | Both setup installments credit one first monthly invoice for all three plans. Sandbox settlement and feature-entitlement enforcement remain open. |
+| 10 Final validation | Production audits reported 20 high API findings and 5 high gateway findings on 8 December. Remediation, load checks and release acceptance remain open. |
