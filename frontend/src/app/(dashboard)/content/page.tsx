@@ -34,6 +34,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { ContentComments } from '@/components/content-comments'
+import {
+  EmptyState,
+  Page,
+  PageActions,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+  SectionCard,
+  SectionHeading,
+} from '@/components/ui/page'
 
 type ContentPost = {
   id: number
@@ -111,7 +122,8 @@ function PlatformButton({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-sm font-medium transition-colors ${
+      aria-pressed={selected}
+      className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium transition-colors ${
         selected
           ? platform === 'facebook'
             ? 'border-blue-300 bg-blue-50 text-blue-700'
@@ -308,7 +320,7 @@ function ContentCard({
           : 'border-slate-200/70'
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-5 py-3">
+      <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className={statusStyle[post.status] || statusStyle.draft}>
@@ -321,12 +333,12 @@ function ContentCard({
           </div>
           <p className="mt-2 text-xs text-slate-400">{created}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleDelete} disabled={busy !== null} className="text-red-600 hover:text-red-700">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <Button variant="outline" size="sm" onClick={handleDelete} disabled={busy !== null} className="w-full text-red-600 hover:text-red-700 sm:w-auto">
             {busy === 'delete' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
             Delete
           </Button>
-          <Button variant="outline" size="sm" onClick={toggleEditor} aria-expanded={expanded} aria-controls={`content-editor-${post.id}`}>
+          <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={toggleEditor} aria-expanded={expanded} aria-controls={`content-editor-${post.id}`}>
             {expanded ? 'Collapse' : post.status === 'published' ? 'View' : 'Edit'}
             <ChevronDown className={`ml-1 h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />
           </Button>
@@ -388,7 +400,7 @@ function ContentCard({
       </div>
 
       {expanded ? (
-        <div ref={editorRef} id={`content-editor-${post.id}`} className="scroll-mt-6 space-y-4 border-t border-slate-200 p-5">
+        <div ref={editorRef} id={`content-editor-${post.id}`} className="scroll-mt-6 space-y-4 border-t border-slate-200 p-4 sm:p-5">
           <div className="space-y-2">
             <Label htmlFor={`caption-${post.id}`}>Caption</Label>
             <Textarea id={`caption-${post.id}`} value={caption} onChange={event => setCaption(event.target.value)} rows={8} />
@@ -430,7 +442,7 @@ function ContentCard({
             </div>
           )}
 
-          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+          <div className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-4 sm:flex sm:flex-wrap sm:justify-end [&>button]:w-full sm:[&>button]:w-auto">
               {post.status !== 'published' && post.status !== 'rejected' && (
                 <Button variant="outline" onClick={handleSave} disabled={busy !== null}>
                   {busy === 'save' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PencilLine className="mr-2 h-4 w-4" />}
@@ -591,22 +603,21 @@ export default function ContentPage() {
   }
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"><Sparkles className="h-5 w-5" /></div>
-            <div>
-              <h2 className="text-2xl font-bold text-foreground">Content & Live Test</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">Generate, publish, and test the comment-to-WhatsApp bot in real time.</p>
-            </div>
-          </div>
-        </div>
-        <Button variant="outline" onClick={() => loadData()} disabled={refreshing}>
+    <Page>
+      <PageHeader>
+        <PageHeading>
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><Sparkles className="h-4 w-4" />Content studio</div>
+          <PageTitle>Review and publish</PageTitle>
+          <PageDescription>Create a draft, preview exactly how it will appear, then schedule or publish it to connected accounts.</PageDescription>
+        </PageHeading>
+        <PageActions className="grid w-full grid-cols-2 sm:flex sm:w-auto">
+          <Link href="/automation" className={buttonVariants({ variant: 'outline', className: 'w-full sm:w-auto' })}><CalendarClock className="mr-2 h-4 w-4" />Automation</Link>
+          <Button variant="outline" className="w-full sm:w-auto" onClick={() => loadData()} disabled={refreshing}>
           <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           Refresh
-        </Button>
-      </div>
+          </Button>
+        </PageActions>
+      </PageHeader>
 
       {(error || notice) && (
         <div className={`rounded-xl border px-4 py-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
@@ -620,7 +631,7 @@ export default function ContentPage() {
           { label: 'Published', value: stats.published, icon: Send, color: 'bg-emerald-50 text-emerald-700' },
           { label: 'Tracked comments', value: stats.comments, icon: MessageCircle, color: 'bg-blue-50 text-blue-700' },
         ].map(item => (
-          <div key={item.label} className="rounded-2xl border border-slate-200/60 bg-white p-5 shadow-sm">
+          <div key={item.label} className="rounded-2xl border border-slate-200/60 bg-white p-4 shadow-sm sm:p-5">
             <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${item.color}`}><item.icon className="h-4 w-4" /></div>
             <p className="mt-4 text-2xl font-bold text-slate-900">{item.value}</p>
             <p className="mt-1 text-xs font-medium uppercase tracking-wide text-slate-400">{item.label}</p>
@@ -631,12 +642,12 @@ export default function ContentPage() {
       <section className="rounded-2xl border border-emerald-200/70 bg-gradient-to-r from-emerald-50 via-white to-blue-50 p-5 shadow-sm lg:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div><h3 className="font-semibold text-slate-900">Let the Property Vault drive your content</h3><p className="mt-1 text-sm text-slate-600">Upload verified property facts once, then let automation prepare approval-ready drafts on schedule.</p></div>
-          <div className="flex flex-wrap gap-2"><Link href="/properties" className={buttonVariants({ variant: 'outline' })}><ImageIcon className="mr-2 h-4 w-4" />Property Vault</Link><Link href="/automation" className={buttonVariants()}><CalendarClock className="mr-2 h-4 w-4" />Automation settings</Link></div>
+          <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap"><Link href="/properties" className={buttonVariants({ variant: 'outline', className: 'w-full sm:w-auto' })}><ImageIcon className="mr-2 h-4 w-4" />Property Vault</Link><Link href="/automation" className={buttonVariants({ className: 'w-full sm:w-auto' })}><CalendarClock className="mr-2 h-4 w-4" />Automation settings</Link></div>
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm lg:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <SectionCard>
+        <SectionHeading>
           <div>
             <h3 className="font-semibold text-slate-900">Connection readiness</h3>
             <p className="mt-1 text-sm text-slate-500">Only active, webhook-subscribed accounts are marked ready.</p>
@@ -644,7 +655,7 @@ export default function ContentPage() {
           <Link href="/settings/social" className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-800">
             Manage connections <ExternalLink className="h-3.5 w-3.5" />
           </Link>
-        </div>
+        </SectionHeading>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {[
             { name: 'Facebook Page', ready: accountState.facebook, icon: Facebook, readyText: 'Ready for publishing and comments' },
@@ -659,14 +670,16 @@ export default function ContentPage() {
             </div>
           ))}
         </div>
-      </section>
+      </SectionCard>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(340px,0.8fr)]">
-        <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm lg:p-6">
-          <div className="mb-5">
+        <SectionCard>
+          <SectionHeading>
+            <div>
             <h3 className="font-semibold text-slate-900">Create a post</h3>
             <p className="mt-1 text-sm text-slate-500">AI creates a draft first. Nothing is published until you approve it.</p>
-          </div>
+            </div>
+          </SectionHeading>
           <form onSubmit={generate} className="space-y-5">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
@@ -677,7 +690,7 @@ export default function ContentPage() {
               </div>
               <div className="space-y-2">
                 <Label>Platforms</Label>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <PlatformButton platform="facebook" selected={facebook} onClick={() => setFacebook(value => !value)} />
                   <PlatformButton platform="instagram" selected={instagram} onClick={() => setInstagram(value => !value)} />
                 </div>
@@ -696,7 +709,7 @@ export default function ContentPage() {
               <p className="text-xs text-slate-400">No public link yet? Go to Media Library, upload the image, then click “Use in content.” Instagram cannot publish a text-only post.</p>
             </div>
             <div className="space-y-3">
-              <Button type="submit" disabled={generating || !companyId}>
+              <Button type="submit" className="w-full sm:w-auto" disabled={generating || !companyId}>
                 {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
                 {generating ? 'Generating draft…' : 'Generate draft'}
               </Button>
@@ -707,7 +720,7 @@ export default function ContentPage() {
               )}
             </div>
           </form>
-        </section>
+        </SectionCard>
 
         <section className="overflow-hidden rounded-2xl border border-blue-200/70 bg-gradient-to-br from-blue-50 via-white to-emerald-50 shadow-sm">
           <div className="border-b border-blue-100/80 p-5 lg:p-6">
@@ -731,7 +744,7 @@ export default function ContentPage() {
       </div>
 
       <section className="space-y-4">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
           <div><h3 className="font-semibold text-slate-900">Drafts and published posts</h3><p className="mt-1 text-sm text-slate-500">Edit a draft, choose its platforms, and publish when ready.</p></div>
           <span className="text-xs text-slate-400">Auto-refresh: 10 seconds</span>
         </div>
@@ -747,9 +760,9 @@ export default function ContentPage() {
             return <ContentCard key={post.id} post={post} companyId={companyId!} companyName={connectedAccount?.name || connectedAccount?.username || user?.company_name || 'Your business'} onChanged={changed} focused={post.id === focusedPostId} />
           })}</div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center"><Sparkles className="mx-auto h-8 w-8 text-slate-300" /><h4 className="mt-4 font-semibold text-slate-800">No content yet</h4><p className="mt-1 text-sm text-slate-500">Generate your first draft above.</p></div>
+          <EmptyState icon={Sparkles} title="No content yet" description="Create your first approval-ready draft above, or let automation prepare the next plan." />
         )}
       </section>
-    </div>
+    </Page>
   )
 }

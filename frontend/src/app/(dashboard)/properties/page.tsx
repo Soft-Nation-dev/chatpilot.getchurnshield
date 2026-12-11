@@ -36,6 +36,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  EmptyState,
+  LoadingState,
+  Page,
+  PageActions,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+  SectionCard,
+  SectionHeading,
+} from '@/components/ui/page'
 
 type Property = {
   id: number
@@ -366,14 +378,14 @@ export default function PropertyVaultPage() {
   }
 
   return (
-    <div className="space-y-7">
+    <Page>
       <Dialog
         open={generatedDraft !== null}
         onOpenChange={open => {
           if (!open) setGeneratedDraft(null)
         }}
       >
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto p-0">
+        <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto p-0">
           {generatedDraft && (
             <>
               <div className="border-b border-emerald-100 bg-gradient-to-r from-emerald-50 via-white to-blue-50 px-6 py-5">
@@ -425,7 +437,7 @@ export default function PropertyVaultPage() {
                   )}
                 </div>
 
-                <DialogFooter className="gap-2 sm:space-x-0">
+                <DialogFooter className="grid grid-cols-1 gap-2 sm:flex sm:space-x-0 [&>*]:w-full sm:[&>*]:w-auto">
                   <Button type="button" variant="outline" onClick={() => setGeneratedDraft(null)}>
                     Stay in Property Vault
                   </Button>
@@ -443,27 +455,31 @@ export default function PropertyVaultPage() {
         </DialogContent>
       </Dialog>
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"><Building2 className="h-5 w-5" /></div>
-          <div><h2 className="text-2xl font-bold text-foreground">Property Vault</h2><p className="mt-0.5 text-sm text-muted-foreground">Add properties once. ChatPilot can turn them into approval-ready posts automatically.</p></div>
-        </div>
-        <Link href="/automation" className={buttonVariants()}><Sparkles className="mr-2 h-4 w-4" />Content automation</Link>
-      </div>
+      <PageHeader>
+        <PageHeading>
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><Building2 className="h-4 w-4" />Listing workspace</div>
+          <PageTitle>Property Vault</PageTitle>
+          <PageDescription>Keep verified property facts, photos, and video tours together so chats and content always use the right listing.</PageDescription>
+        </PageHeading>
+        <PageActions className="grid w-full grid-cols-2 sm:flex sm:w-auto">
+          <Link href="/media" className={buttonVariants({ variant: 'outline', className: 'w-full sm:w-auto' })}><UploadCloud className="mr-2 h-4 w-4" />Media</Link>
+          <Link href="/automation" className={buttonVariants({ className: 'w-full sm:w-auto' })}><Sparkles className="mr-2 h-4 w-4" />Automation</Link>
+        </PageActions>
+      </PageHeader>
 
       {(error || notice) && <div className={`rounded-xl border px-4 py-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>{error || notice}</div>}
 
       <div className="grid gap-4 sm:grid-cols-3">
         {[[stats.total, 'Total properties'], [stats.available, 'Available'], [stats.mediaReady, 'Media ready']].map(([value, label]) => (
-          <div key={label} className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm"><p className="text-2xl font-bold text-slate-900">{value}</p><p className="mt-1 text-xs font-medium uppercase tracking-wide text-slate-400">{label}</p></div>
+          <div key={label} className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5"><p className="text-2xl font-bold text-slate-900">{value}</p><p className="mt-1 text-xs font-medium uppercase tracking-wide text-slate-400">{label}</p></div>
         ))}
       </div>
 
-      <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm lg:p-6">
-        <div className="mb-5 flex items-center justify-between gap-3">
+      <SectionCard>
+        <SectionHeading>
           <div><h3 className="font-semibold text-slate-900">{editingId ? 'Edit property' : 'Add a property'}</h3><p className="mt-1 text-sm text-slate-500">Only enter verified facts. AI will not invent missing prices, titles or locations.</p></div>
           {editingId && <Button type="button" variant="outline" size="sm" onClick={reset}><X className="mr-2 h-4 w-4" />Cancel edit</Button>}
-        </div>
+        </SectionHeading>
         <form onSubmit={submit} className="space-y-5">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2"><Label htmlFor="property-title">Property title *</Label><Input id="property-title" value={form.title} onChange={event => update('title', event.target.value)} placeholder="4-bedroom duplex in Lekki" /></div>
@@ -489,34 +505,34 @@ export default function PropertyVaultPage() {
           <div className="space-y-2"><Label htmlFor="features">Features and amenities</Label><Textarea id="features" value={form.features} onChange={event => update('features', event.target.value)} rows={2} placeholder="Swimming pool, fitted kitchen, parking, security…" /></div>
 
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3"><div><Label>Property media *</Label><p className="mt-1 text-xs text-slate-400">Up to 10 images and one short MP4/MOV tour. {MEDIA_LIMIT_SUMMARY}. Images are used for automatic Instagram feed posts.</p></div><input ref={inputRef} type="file" multiple accept={PROPERTY_MEDIA_ACCEPT} onChange={upload} className="sr-only" /><Button type="button" variant="outline" onClick={() => inputRef.current?.click()} disabled={uploading}>{uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}{uploading ? 'Uploading…' : 'Upload media'}</Button></div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><Label>Property media *</Label><p className="mt-1 text-xs text-slate-400">Up to 10 images and one short MP4/MOV tour. {MEDIA_LIMIT_SUMMARY}. Images are used for automatic Instagram feed posts.</p></div><input ref={inputRef} type="file" multiple accept={PROPERTY_MEDIA_ACCEPT} onChange={upload} className="sr-only" /><Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => inputRef.current?.click()} disabled={uploading}>{uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}{uploading ? 'Uploading…' : 'Upload media'}</Button></div>
             {!!form.image_urls.length && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{form.image_urls.map((url, index) => <div key={url} className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100"><img src={form.preview_image_urls[index] || url} alt={`Property image ${index + 1}`} className="h-full w-full object-cover" /><button type="button" onClick={() => setForm(current => ({ ...current, image_urls: current.image_urls.filter((_, imageIndex) => imageIndex !== index), preview_image_urls: current.preview_image_urls.filter((_, imageIndex) => imageIndex !== index) }))} className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-red-600 shadow"><X className="h-3.5 w-3.5" /></button>{index === 0 && <span className="absolute bottom-1.5 left-1.5 rounded bg-slate-900/75 px-2 py-0.5 text-[10px] font-medium text-white">Cover</span>}</div>)}</div>}
             {form.video_url && <div className="flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700"><span className="inline-flex min-w-0 items-center gap-2"><Film className="h-4 w-4 shrink-0" /><span className="truncate">Video tour attached</span></span><button type="button" onClick={() => update('video_url', '')}><X className="h-4 w-4" /></button></div>}
             {!form.image_urls.length && !form.video_url && <button type="button" onClick={() => inputRef.current?.click()} className="flex min-h-28 w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-500"><ImagePlus className="h-6 w-6 text-emerald-600" /><span className="mt-2 text-sm font-medium">Add photos or a video tour</span></button>}
           </div>
 
-          <div className="flex justify-end"><Button type="submit" disabled={saving || uploading}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : editingId ? <Check className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}{editingId ? 'Save changes' : 'Add to Property Vault'}</Button></div>
+          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-y border-slate-200 bg-white/95 p-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur sm:static sm:mx-0 sm:flex sm:justify-end sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none"><Button type="submit" className="w-full sm:w-auto" disabled={saving || uploading}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : editingId ? <Check className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}{editingId ? 'Save changes' : 'Add to Property Vault'}</Button></div>
         </form>
-      </section>
+      </SectionCard>
 
       <section className="space-y-4">
-        <div><h3 className="font-semibold text-slate-900">Properties</h3><p className="mt-1 text-sm text-slate-500">Available properties with images are eligible for automatic Instagram drafts.</p></div>
-        {loading ? <div className="flex min-h-40 items-center justify-center rounded-2xl border border-slate-200 bg-white"><Loader2 className="h-6 w-6 animate-spin text-emerald-600" /></div> : properties.length ? <div className="grid gap-5 lg:grid-cols-2">{properties.map(property => {
+        <SectionHeading><div><h3 className="font-semibold text-slate-900">Properties</h3><p className="mt-1 text-sm text-slate-500">Available properties with images are eligible for automatic Instagram drafts.</p></div></SectionHeading>
+        {loading ? <LoadingState label="Loading properties…" /> : properties.length ? <div className="grid gap-5 lg:grid-cols-2">{properties.map(property => {
           const propertyImages = images(property.image_urls)
           const propertyPreviews = property.preview_image_urls || propertyImages
           return <article key={property.id} className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
             <div className="grid sm:grid-cols-[180px_1fr]">
               <div className="aspect-[4/3] bg-slate-100 sm:aspect-auto sm:min-h-52">{propertyImages[0] ? <img src={propertyPreviews[0] || propertyImages[0]} alt={property.title} className="h-full w-full object-cover" /> : <div className="flex h-full min-h-40 items-center justify-center"><Building2 className="h-8 w-8 text-slate-300" /></div>}</div>
-              <div className="flex min-w-0 flex-col p-5">
-                <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className={statusClass[property.status] || statusClass.hidden}>{property.status}</Badge>{property.source_asset_id && <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700">Extracted from PDF</Badge>}{property.video_url && <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700"><Film className="mr-1 h-3 w-3" />Video</Badge>}</div><h4 className="mt-3 truncate font-semibold text-slate-900">{property.title}</h4></div><div className="flex gap-1"><button type="button" onClick={() => { setEditingId(property.id); setForm(propertyForm(property)); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><PencilLine className="h-4 w-4" /></button><button type="button" onClick={() => remove(property)} className="rounded-lg p-2 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button></div></div>
+              <div className="flex min-w-0 flex-col p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className={statusClass[property.status] || statusClass.hidden}>{property.status}</Badge>{property.source_asset_id && <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700">Extracted from PDF</Badge>}{property.video_url && <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700"><Film className="mr-1 h-3 w-3" />Video</Badge>}</div><h4 className="mt-3 truncate font-semibold text-slate-900">{property.title}</h4></div><div className="flex gap-1"><button type="button" aria-label={`Edit ${property.title}`} onClick={() => { setEditingId(property.id); setForm(propertyForm(property)); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"><PencilLine className="h-4 w-4" /></button><button type="button" aria-label={`Delete ${property.title}`} onClick={() => remove(property)} className="flex h-11 w-11 items-center justify-center rounded-xl text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button></div></div>
                 <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">{property.description || 'No description supplied.'}</p>
                 <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-500">{property.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{property.location}</span>}{property.bedrooms != null && <span className="inline-flex items-center gap-1"><BedDouble className="h-3.5 w-3.5" />{property.bedrooms} beds</span>}<span>{formatPrice(property)}</span><span>{propertyImages.length} image{propertyImages.length === 1 ? '' : 's'}</span></div>
-                <div className="mt-auto flex flex-wrap justify-end gap-2 pt-5"><Button size="sm" variant="outline" onClick={() => generate(property)} disabled={generatingId !== null}>{generatingId === property.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Create draft</Button><Link href="/content" className={buttonVariants({ size: 'sm' })}>Review content</Link></div>
+                <div className="mt-auto grid grid-cols-2 gap-2 pt-5 sm:flex sm:justify-end"><Button size="sm" variant="outline" className="w-full sm:w-auto" onClick={() => generate(property)} disabled={generatingId !== null}>{generatingId === property.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Create draft</Button><Link href="/content" className={buttonVariants({ size: 'sm', className: 'w-full sm:w-auto' })}>Review content</Link></div>
               </div>
             </div>
           </article>
-        })}</div> : <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center"><Building2 className="mx-auto h-8 w-8 text-slate-300" /><h4 className="mt-4 font-semibold text-slate-800">Your Property Vault is empty</h4><p className="mt-1 text-sm text-slate-500">Add the first property above. ChatPilot will use only the facts you provide.</p></div>}
+        })}</div> : <EmptyState icon={Building2} title="Your Property Vault is empty" description="Add the first verified property above. GetChurnShield will use only the facts you provide." />}
       </section>
-    </div>
+    </Page>
   )
 }

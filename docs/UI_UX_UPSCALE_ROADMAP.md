@@ -25,13 +25,18 @@ Last updated: 11 December 2026
 | Chats | Implemented; visual QA pending | Mobile inbox/conversation split, preserved reading position, new-message cue, touch-safe controls, and responsive operations panel |
 | Contacts | Implemented; visual QA pending | Responsive contact cards, accessible navigation and AI controls, standard filtering and empty states |
 | Leads and Buyer Finder list | Implemented; visual QA pending | Dedicated mobile opportunity cards replace the compressed table; desktop table retained |
-| Remaining customer screens | Not started | Content, property, media, setup, settings, team, and billing follow next |
+| Content Automation | Implemented; visual QA pending | Responsive schedule, clearer safety controls, accessible platform/day selectors, and sticky mobile actions |
+| Content Approval | Implemented; visual QA pending | Mobile-first post controls, consistent previews, full-width approval actions, and standard empty state |
+| Property Vault | Implemented; visual QA pending | Responsive listing cards, safer media actions, autosaved form retained, and sticky mobile save action |
+| Media Library | Implemented; visual QA pending | Responsive upload flow, mobile-safe asset actions, extraction visibility, and standard loading/empty states |
+| Remaining customer screens | Not started | Setup, settings, contact/lead details, team, and billing follow next |
 | Admin, auth, marketing, and legal | Not started | Follow the phase order below |
 
 ### Validation log
 
 - 11 December 2026: shared shell and design-system foundation completed a clean Next.js production build covering all 31 generated routes.
 - 11 December 2026: Dashboard, Chats, Contacts, and Leads/Buyer Finder completed TypeScript validation after their first responsive migration.
+- 11 December 2026: Content Automation, Content Approval, Property Vault, and Media Library completed their first responsive migration and TypeScript validation.
 
 ## Definition of done
 

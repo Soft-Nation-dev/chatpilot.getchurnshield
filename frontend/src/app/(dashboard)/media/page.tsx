@@ -24,6 +24,18 @@ import {
 import { MEDIA_ACCEPT, MEDIA_LIMIT_SUMMARY } from '@/lib/media-policy'
 import { useAuth } from '@/context/auth-context'
 import api from '@/lib/api'
+import {
+  EmptyState,
+  LoadingState,
+  Page,
+  PageActions,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+  SectionCard,
+  SectionHeading,
+} from '@/components/ui/page'
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
@@ -130,22 +142,21 @@ export default function MediaLibraryPage() {
   }
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-            <ImageIcon className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-foreground">Media Library</h2>
-            <p className="mt-0.5 text-sm text-muted-foreground">Store reusable property images and short video tours in Cloudflare R2.</p>
-          </div>
-        </div>
-        <Button variant="outline" onClick={load} disabled={loading}>
+    <Page>
+      <PageHeader>
+        <PageHeading>
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><ImageIcon className="h-4 w-4" />Asset workspace</div>
+          <PageTitle>Media library</PageTitle>
+          <PageDescription>Upload property photos, walkthrough videos, and listing PDFs once, then reuse them safely across the workspace.</PageDescription>
+        </PageHeading>
+        <PageActions className="grid w-full grid-cols-2 sm:flex sm:w-auto">
+          <Link href="/properties" className={buttonVariants({ variant: 'outline', className: 'w-full sm:w-auto' })}>Property Vault</Link>
+          <Button variant="outline" className="w-full sm:w-auto" onClick={load} disabled={loading}>
           <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           Refresh
-        </Button>
-      </div>
+          </Button>
+        </PageActions>
+      </PageHeader>
 
       <section className="rounded-2xl border border-blue-200/70 bg-gradient-to-br from-blue-50 via-white to-emerald-50 p-5 shadow-sm lg:p-6">
         <h3 className="font-semibold text-slate-900">How to use an image in a social post</h3>
@@ -164,7 +175,7 @@ export default function MediaLibraryPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm lg:p-6">
+      <SectionCard>
         <input ref={inputRef} type="file" accept={MEDIA_ACCEPT} onChange={handleFile} className="sr-only" />
         <div
           onDragEnter={event => { event.preventDefault(); setDragging(true) }}
@@ -176,11 +187,11 @@ export default function MediaLibraryPage() {
           {uploading ? <Loader2 className="h-9 w-9 animate-spin text-emerald-600" /> : <UploadCloud className="h-9 w-9 text-emerald-600" />}
           <h3 className="mt-4 font-semibold text-slate-900">{uploading ? 'Uploading your media…' : 'Drop an image, video, or property PDF here'}</h3>
           <p className="mt-1 text-sm text-slate-500">{MEDIA_LIMIT_SUMMARY}</p>
-          <Button className="mt-5" type="button" onClick={() => inputRef.current?.click()} disabled={uploading}>
-            {uploading ? 'Please wait' : 'Choose image'}
+          <Button className="mt-5 w-full sm:w-auto" type="button" onClick={() => inputRef.current?.click()} disabled={uploading}>
+            {uploading ? 'Please wait' : 'Choose file'}
           </Button>
         </div>
-      </section>
+      </SectionCard>
 
       {(error || notice) && (
         <div aria-live="polite" className={`rounded-xl border px-4 py-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
@@ -189,7 +200,7 @@ export default function MediaLibraryPage() {
       )}
 
       <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <SectionHeading>
           <div>
             <h3 className="font-semibold text-slate-900">Your uploaded images</h3>
             <p className="mt-1 text-sm text-slate-500">Assets stay private until a content post is published. Preview links are temporary.</p>
@@ -197,10 +208,10 @@ export default function MediaLibraryPage() {
           <Link href="/content" className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-800">
             Open content composer <ExternalLink className="h-3.5 w-3.5" />
           </Link>
-        </div>
+        </SectionHeading>
 
         {loading ? (
-          <div className="flex min-h-40 items-center justify-center rounded-2xl border border-slate-200 bg-white"><Loader2 className="h-6 w-6 animate-spin text-emerald-600" /></div>
+          <LoadingState label="Loading your media…" />
         ) : items.length ? (
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {items.map(item => (
@@ -233,17 +244,17 @@ export default function MediaLibraryPage() {
                     ) : null}
                   </div>
                   <input readOnly value={item.url} onFocus={event => event.currentTarget.select()} aria-label={`Asset URL, private until published, for ${item.name}`} className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-600 outline-none focus:border-emerald-400" />
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button variant="outline" size="sm" onClick={() => copyLink(item)}>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Button variant="outline" size="sm" className="w-full" onClick={() => copyLink(item)}>
                       {copiedKey === item.key ? <Check className="mr-2 h-4 w-4 text-emerald-600" /> : <Clipboard className="mr-2 h-4 w-4" />}
                       {copiedKey === item.key ? 'Copied' : 'Copy asset URL'}
                     </Button>
                     {item.contentType === 'application/pdf' ? (
-                      <Link href="/properties" className={buttonVariants({ size: 'sm' })}><Send className="mr-2 h-4 w-4" />View extracted</Link>
+                      <Link href="/properties" className={buttonVariants({ size: 'sm', className: 'w-full' })}><Send className="mr-2 h-4 w-4" />View extracted</Link>
                     ) : item.contentType.startsWith('video/') ? (
-                      <Link href="/properties" className={buttonVariants({ size: 'sm' })}><Send className="mr-2 h-4 w-4" />Property Vault</Link>
+                      <Link href="/properties" className={buttonVariants({ size: 'sm', className: 'w-full' })}><Send className="mr-2 h-4 w-4" />Property Vault</Link>
                     ) : (
-                      <Link href={`/content?image=${encodeURIComponent(item.url)}`} className={buttonVariants({ size: 'sm' })}><Send className="mr-2 h-4 w-4" />Use in content</Link>
+                      <Link href={`/content?image=${encodeURIComponent(item.url)}`} className={buttonVariants({ size: 'sm', className: 'w-full' })}><Send className="mr-2 h-4 w-4" />Use in content</Link>
                     )}
                   </div>
                   <div className="flex justify-between border-t border-slate-100 pt-3">
@@ -257,13 +268,9 @@ export default function MediaLibraryPage() {
             ))}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-            <ImageIcon className="mx-auto h-8 w-8 text-slate-300" />
-            <h4 className="mt-4 font-semibold text-slate-800">No uploaded media yet</h4>
-            <p className="mt-1 text-sm text-slate-500">Upload the first property image or video and its reusable public link will appear here.</p>
-          </div>
+          <EmptyState icon={ImageIcon} title="No uploaded media yet" description="Upload the first property image, video, or PDF and it will appear here ready for reuse." action={<Button onClick={() => inputRef.current?.click()}>Upload a file</Button>} />
         )}
       </section>
-    </div>
+    </Page>
   )
 }
