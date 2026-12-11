@@ -10,6 +10,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { CheckCircle2, Settings2 } from 'lucide-react'
+import {
+  Page,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+} from '@/components/ui/page'
 
 const steps = [
   { num: 1, title: 'Business Description', desc: 'Tell us about your business' },
@@ -200,20 +208,22 @@ export default function SetupPage() {
   const hasDescription = Boolean(savedDescription.trim())
 
   return (
-    <div className="mx-auto max-w-xl space-y-8">
-      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
-        <h2 className="text-2xl font-bold text-foreground">Setup Wizard</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+    <Page className="mx-auto max-w-2xl">
+      <PageHeader>
+        <PageHeading>
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><Settings2 className="h-4 w-4" />Workspace readiness</div>
+          <PageTitle>Setup wizard</PageTitle>
+          <PageDescription>
           {hasDescription
             ? 'Your business is configured. Connect WhatsApp to go live.'
             : 'Tell us about your business, then connect WhatsApp.'}
-        </p>
-      </motion.div>
+          </PageDescription>
+        </PageHeading>
+      </PageHeader>
 
-      <div className="flex items-center gap-0">
-        {steps.map((s, i) => (
-          <div key={s.num} className="flex flex-1 items-center">
-            <div className="flex flex-1 items-center gap-3">
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm" aria-label="Setup progress">
+        {steps.map(s => (
+          <div key={s.num} aria-current={step === s.num ? 'step' : undefined} className={`flex min-w-0 items-center gap-3 rounded-xl p-3 ${step === s.num ? 'bg-emerald-50' : ''}`}>
               <motion.div
                 animate={{
                   scale: step === s.num ? 1.1 : 1,
@@ -222,20 +232,15 @@ export default function SetupPage() {
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
               >
                 {step > s.num ? (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 ) : (
                   <span className={step === s.num ? 'text-white' : 'text-slate-500'}>{s.num}</span>
                 )}
               </motion.div>
-              <div className="hidden sm:block">
-                <p className={`text-sm font-medium ${step >= s.num ? 'text-foreground' : 'text-muted-foreground'}`}>{s.title}</p>
+              <div className="min-w-0">
+                <p className={`truncate text-xs font-semibold sm:text-sm ${step >= s.num ? 'text-foreground' : 'text-muted-foreground'}`}>{s.title}</p>
+                <p className="mt-0.5 hidden truncate text-xs text-slate-500 sm:block">{s.desc}</p>
               </div>
-            </div>
-            {i < steps.length - 1 && (
-              <div className={`mx-2 h-0.5 w-10 rounded-full transition-colors ${step > s.num ? 'bg-emerald-500' : 'bg-slate-200'}`} />
-            )}
           </div>
         ))}
       </div>
@@ -254,7 +259,7 @@ export default function SetupPage() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
             transition={{ duration: 0.3 }}
-            className="rounded-2xl border border-slate-200/60 bg-white p-6 shadow-sm"
+            className="rounded-2xl border border-slate-200/60 bg-white p-4 shadow-sm sm:p-6"
           >
             {hasDescription && !editing ? (
               <div className="space-y-5">
@@ -347,7 +352,7 @@ export default function SetupPage() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
             transition={{ duration: 0.3 }}
-            className="rounded-2xl border border-slate-200/60 bg-white p-6 shadow-sm"
+            className="rounded-2xl border border-slate-200/60 bg-white p-4 shadow-sm sm:p-6"
           >
             {connected ? (
               <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="py-6 text-center">
@@ -534,6 +539,6 @@ export default function SetupPage() {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </Page>
   )
 }

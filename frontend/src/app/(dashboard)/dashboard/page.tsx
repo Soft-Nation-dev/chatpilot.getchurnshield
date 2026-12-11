@@ -194,7 +194,7 @@ export default function DashboardPage() {
       variants={container}
       initial="hidden"
       animate="show"
-      className="space-y-6 lg:space-y-8"
+      className="min-w-0 max-w-full space-y-6 overflow-hidden lg:space-y-8"
     >
       <motion.div variants={item}>
         <PageHeader>
@@ -396,9 +396,9 @@ export default function DashboardPage() {
         </motion.div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <motion.div variants={item}>
-          <div className="h-full rounded-2xl border border-slate-200/60 bg-white p-6 shadow-sm">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+        <motion.div variants={item} className="min-w-0">
+          <div className="h-full min-w-0 overflow-hidden rounded-2xl border border-slate-200/60 bg-white p-4 shadow-sm sm:p-6">
             <div className="mb-4 flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50">
                 <svg
@@ -447,7 +447,7 @@ export default function DashboardPage() {
                 disabled={toggling}
               />
             </div>
-            <div className="mt-4 rounded-xl border border-slate-100 p-4">
+            <div className="mt-4 min-w-0 overflow-hidden rounded-xl border border-slate-100 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   Bot reply share
@@ -456,7 +456,7 @@ export default function DashboardPage() {
                   {botRatio}%
                 </span>
               </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+              <div className="mt-2 h-2 w-full max-w-full overflow-hidden rounded-full bg-slate-100">
                 <motion.div
                   className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500"
                   initial={{ width: 0 }}
@@ -473,9 +473,9 @@ export default function DashboardPage() {
           </div>
         </motion.div>
 
-        <motion.div variants={item} className="lg:col-span-2">
-          <div className="h-full rounded-2xl border border-slate-200/60 bg-white shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+        <motion.div variants={item} className="min-w-0 lg:col-span-2">
+          <div className="h-full min-w-0 overflow-hidden rounded-2xl border border-slate-200/60 bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4 sm:px-6">
               <h3 className="font-semibold text-foreground">
                 Recent conversations
               </h3>
@@ -489,8 +489,8 @@ export default function DashboardPage() {
             {recentContacts.length > 0 ? (
               <div className="divide-y divide-slate-50">
                 {recentContacts.map((contact) => (
-                  <Link key={contact.id} href="/chats">
-                    <div className="flex cursor-pointer items-center gap-3 px-6 py-3 transition-colors hover:bg-slate-50/60">
+                  <Link key={contact.id} href="/chats" className="block min-w-0 max-w-full overflow-hidden">
+                    <div className="flex min-w-0 max-w-full cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50/60 sm:px-6">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-xs font-bold text-white">
                         {(contact.name ||
                           contact.whatsapp_profile_name ||

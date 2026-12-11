@@ -3,10 +3,9 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck, LogOut, Menu } from "lucide-react";
+import { Bell, CheckCheck, Menu } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import { useSidebar } from "./sidebar";
-import { Button } from "@/components/ui/button";
 import api from "@/lib/api";
 
 type Notification = {
@@ -37,7 +36,7 @@ const severityDot: Record<Notification["severity"], string> = {
 };
 
 export function Header() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { setOpen } = useSidebar();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
@@ -206,30 +205,6 @@ export function Header() {
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-700 text-sm font-bold text-white shadow-sm">
-            {user?.company_name?.charAt(0)?.toUpperCase() || "U"}
-          </div>
-          <div className="hidden lg:block">
-            <p className="text-sm font-medium text-foreground leading-none">
-              {user?.company_name}
-            </p>
-            <p className="text-xs capitalize text-muted-foreground mt-0.5">
-              {user?.role} · {user?.phone}
-            </p>
-          </div>
-        </div>
-        <div className="hidden h-6 w-px bg-slate-200 sm:block" />
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={logout}
-          className="rounded-xl text-slate-500 transition-all hover:bg-red-50 hover:text-red-600"
-          aria-label="Sign out"
-          title="Sign out"
-        >
-          <LogOut className="h-[18px] w-[18px]" />
-        </Button>
       </div>
     </header>
   );

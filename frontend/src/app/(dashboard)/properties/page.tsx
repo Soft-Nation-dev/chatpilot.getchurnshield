@@ -511,7 +511,7 @@ export default function PropertyVaultPage() {
             {!form.image_urls.length && !form.video_url && <button type="button" onClick={() => inputRef.current?.click()} className="flex min-h-28 w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-500"><ImagePlus className="h-6 w-6 text-emerald-600" /><span className="mt-2 text-sm font-medium">Add photos or a video tour</span></button>}
           </div>
 
-          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-y border-slate-200 bg-white/95 p-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur sm:static sm:mx-0 sm:flex sm:justify-end sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none"><Button type="submit" className="w-full sm:w-auto" disabled={saving || uploading}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : editingId ? <Check className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}{editingId ? 'Save changes' : 'Add to Property Vault'}</Button></div>
+          <div className="flex justify-end"><Button type="submit" className="w-full sm:w-auto" disabled={saving || uploading}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : editingId ? <Check className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}{editingId ? 'Save changes' : 'Add to Property Vault'}</Button></div>
         </form>
       </SectionCard>
 

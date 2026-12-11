@@ -10,6 +10,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Users } from 'lucide-react'
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Page,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+  SectionCard,
+  SectionHeading,
+} from '@/components/ui/page'
 
 type TeamRole = 'owner' | 'manager' | 'agent'
 
@@ -119,19 +132,19 @@ export default function TeamPage() {
 
   if (!canManageTeam) {
     return (
-      <div className="rounded-2xl border border-slate-200/60 bg-white p-8 text-center">
-        <h2 className="text-xl font-bold text-slate-900">Team access is restricted</h2>
-        <p className="mt-2 text-sm text-slate-500">Only owners and managers can view the company team.</p>
-      </div>
+      <ErrorState icon={Users} title="Team access is restricted" description="Only workspace owners and managers can view the company team." />
     )
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-foreground">Team</h2>
-        <p className="mt-1 text-muted-foreground">Invite teammates and control access to customer data.</p>
-      </div>
+    <Page>
+      <PageHeader>
+        <PageHeading>
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><Users className="h-4 w-4" />Workspace access</div>
+          <PageTitle>Team</PageTitle>
+          <PageDescription>Invite teammates, choose their responsibility, and control access to sensitive customer phone numbers.</PageDescription>
+        </PageHeading>
+      </PageHeader>
 
       {(error || success) && (
         <div className={`rounded-xl border px-4 py-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
@@ -143,7 +156,7 @@ export default function TeamPage() {
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         onSubmit={invite}
-        className="rounded-2xl border border-slate-200/60 bg-white p-5 shadow-sm"
+        className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5 lg:p-6"
       >
         <div className="mb-4">
           <h3 className="font-semibold text-slate-900">Invite a teammate</h3>
@@ -165,7 +178,7 @@ export default function TeamPage() {
               <option value="manager">Manager</option>
             </select>
           </div>
-          <Button type="submit" disabled={inviting}>{inviting ? 'Inviting…' : 'Send invite'}</Button>
+          <Button type="submit" className="w-full md:w-auto" disabled={inviting}>{inviting ? 'Inviting…' : 'Send invite'}</Button>
         </div>
         {inviteToken && (
           <div className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
@@ -174,17 +187,19 @@ export default function TeamPage() {
         )}
       </motion.form>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200/60 bg-white">
-        <div className="border-b border-slate-100 px-5 py-4">
+      <SectionCard className="overflow-hidden p-0">
+        <SectionHeading className="mb-0 border-b border-slate-100 px-4 py-4 sm:px-5">
+          <div>
           <h3 className="font-semibold text-slate-900">Members</h3>
           <p className="text-sm text-slate-500">{members.length} people in this workspace</p>
-        </div>
+          </div>
+        </SectionHeading>
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Loading team…</div>
+          <LoadingState label="Loading team…" className="min-h-40 rounded-none border-0" />
         ) : (
           <div className="divide-y divide-slate-100">
             {members.map(member => (
-              <div key={member.id} className="grid gap-4 p-5 lg:grid-cols-[1.4fr_160px_190px_150px] lg:items-center">
+              <div key={member.id} className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[1.4fr_160px_190px_150px] lg:items-center">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate font-medium text-slate-900">{member.full_name || member.phone}</p>
@@ -195,7 +210,7 @@ export default function TeamPage() {
                 </div>
 
                 {isOwner ? (
-                  <select value={member.role} disabled={busyId === member.id} onChange={event => updateMember(member, { role: event.target.value as TeamRole })} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm capitalize text-slate-700">
+                  <select aria-label={`Role for ${member.full_name || member.phone}`} value={member.role} disabled={busyId === member.id} onChange={event => updateMember(member, { role: event.target.value as TeamRole })} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm capitalize text-slate-700 lg:h-10">
                     <option value="owner">Owner</option>
                     <option value="manager">Manager</option>
                     <option value="agent">Agent</option>
@@ -204,24 +219,24 @@ export default function TeamPage() {
                   <Badge variant="outline" className="w-fit capitalize">{member.role}</Badge>
                 )}
 
-                <div className="flex items-center gap-2">
-                  <Switch checked={member.can_view_contact_phone} disabled={!isOwner || busyId === member.id} onCheckedChange={checked => updateMember(member, { can_view_contact_phone: checked })} />
+                <div className="flex min-h-11 items-center gap-2 rounded-xl bg-slate-50 px-3 lg:bg-transparent lg:px-0">
+                  <Switch aria-label={`Allow ${member.full_name || member.phone} to view contact phone numbers`} checked={member.can_view_contact_phone} disabled={!isOwner || busyId === member.id} onCheckedChange={checked => updateMember(member, { can_view_contact_phone: checked })} />
                   <span className="text-xs text-slate-500">See contact phones</span>
                 </div>
 
                 <div className="flex justify-end">
                   {isOwner && member.id !== user?.id && (
-                    <Button variant="outline" size="sm" disabled={busyId === member.id} onClick={() => changeStatus(member, member.status === 'revoked' ? 'restore' : 'revoke')} className={member.status === 'revoked' ? 'text-emerald-700' : 'text-red-600'}>
+                    <Button variant="outline" size="sm" disabled={busyId === member.id} onClick={() => changeStatus(member, member.status === 'revoked' ? 'restore' : 'revoke')} className={`w-full lg:w-auto ${member.status === 'revoked' ? 'text-emerald-700' : 'text-red-600'}`}>
                       {member.status === 'revoked' ? 'Restore' : 'Revoke'}
                     </Button>
                   )}
                 </div>
               </div>
             ))}
-            {!members.length && <div className="p-8 text-center text-sm text-slate-500">No team members found.</div>}
+            {!members.length && <EmptyState icon={Users} title="No team members found" description="Invite the first teammate above to start collaborating." className="rounded-none border-0" />}
           </div>
         )}
-      </div>
-    </div>
+      </SectionCard>
+    </Page>
   )
 }

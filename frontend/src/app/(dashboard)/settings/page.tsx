@@ -14,6 +14,14 @@ import { Switch } from '@/components/ui/switch'
 import { getErrorMessage } from '@/lib/error'
 import { API_BASE_URL } from '@/lib/api-base'
 import { uploadMedia } from '@/lib/media-client'
+import { Settings2 } from 'lucide-react'
+import {
+  Page,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+} from '@/components/ui/page'
 
 type CompanyAsset = {
   id: number
@@ -381,16 +389,19 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
-      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
-        <h2 className="text-2xl font-bold text-foreground">Settings</h2>
-        <p className="text-muted-foreground mt-1 text-sm">Manage your business and WhatsApp</p>
-      </motion.div>
+    <Page className="mx-auto max-w-3xl">
+      <PageHeader>
+        <PageHeading>
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><Settings2 className="h-4 w-4" />Workspace configuration</div>
+          <PageTitle>Settings</PageTitle>
+          <PageDescription>Manage business context, AI behaviour, company files, WhatsApp connectivity, and account safety.</PageDescription>
+        </PageHeading>
+      </PageHeader>
 
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
         className="bg-white rounded-2xl border border-slate-200/60 shadow-sm overflow-hidden"
       >
-        <div className="p-5 border-b border-slate-100 flex items-center gap-3">
+        <div className="flex items-center gap-3 border-b border-slate-100 p-4 sm:p-5">
           <div className="h-9 w-9 rounded-lg bg-blue-50 flex items-center justify-center">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgb(59,130,246)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></svg>
           </div>
@@ -399,7 +410,7 @@ export default function SettingsPage() {
             <p className="text-xs text-muted-foreground">Used by your AI assistant to understand your business</p>
           </div>
         </div>
-        <div className="p-5 space-y-4">
+        <div className="space-y-4 p-4 sm:p-5">
           <div className="space-y-2">
             <Label className="text-sm font-medium">Describe your business</Label>
             <Textarea
@@ -428,7 +439,7 @@ export default function SettingsPage() {
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }}
         className="bg-white rounded-2xl border border-slate-200/60 shadow-sm overflow-hidden"
       >
-        <div className="p-5 border-b border-slate-100 flex items-center gap-3">
+        <div className="flex items-center gap-3 border-b border-slate-100 p-4 sm:p-5">
           <div className="h-9 w-9 rounded-lg bg-emerald-50 flex items-center justify-center">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgb(16,185,129)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
           </div>
@@ -437,7 +448,7 @@ export default function SettingsPage() {
             <p className="text-xs text-muted-foreground">Company email and how many leads you get per month</p>
           </div>
         </div>
-        <div className="p-5 space-y-4">
+        <div className="space-y-4 p-4 sm:p-5">
           <div className="space-y-2">
             <Label className="text-sm font-medium">Company email</Label>
             <Input
@@ -490,17 +501,19 @@ export default function SettingsPage() {
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.13 }}
         className="bg-white rounded-2xl border border-slate-200/60 shadow-sm overflow-hidden"
       >
-        <div className="p-5 flex items-center gap-4">
+        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
           <div className="h-9 w-9 rounded-lg bg-emerald-50 flex items-center justify-center shrink-0">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgb(16,185,129)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           </div>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <h3 className="font-semibold text-foreground text-sm">Auto-reply on WhatsApp</h3>
             <p className="text-xs text-muted-foreground">When on, the AI automatically replies to incoming WhatsApp messages.</p>
           </div>
-          <Switch checked={autoReply} onCheckedChange={toggleAutoReply}
-            className={autoReply ? '!bg-emerald-500' : '!bg-slate-300'} />
-          <span className={`text-xs font-medium ${autoReply ? 'text-emerald-600' : 'text-slate-400'}`}>{autoReply ? 'On' : 'Off'}</span>
+          <div className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-2 sm:w-auto sm:bg-transparent sm:p-0">
+            <Switch aria-label="Automatically reply to incoming WhatsApp messages" checked={autoReply} onCheckedChange={toggleAutoReply}
+              className={autoReply ? '!bg-emerald-500' : '!bg-slate-300'} />
+            <span className={`ml-2 text-xs font-medium ${autoReply ? 'text-emerald-600' : 'text-slate-400'}`}>{autoReply ? 'On' : 'Off'}</span>
+          </div>
         </div>
       </motion.div>
 
@@ -675,7 +688,7 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="mt-4 flex gap-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:flex">
             {connectionStatus === 'Connected' ? (
               <Button
                 onClick={disconnect}
@@ -748,7 +761,7 @@ export default function SettingsPage() {
           <Button
             onClick={() => { setShowDeleteDialog(true); setDeleteOtp(''); setDeleteError(''); setOtpSent(false) }}
             variant="destructive"
-            className="rounded-xl h-9 text-sm px-5"
+            className="h-11 w-full rounded-xl px-5 text-sm sm:w-auto"
           >
             Delete Company
           </Button>
@@ -998,6 +1011,6 @@ export default function SettingsPage() {
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   )
 }

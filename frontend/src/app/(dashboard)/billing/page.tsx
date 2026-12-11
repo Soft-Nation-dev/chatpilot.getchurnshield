@@ -1,12 +1,24 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
 import { useAuth } from '@/context/auth-context'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { CreditCard, ReceiptText, RefreshCw } from 'lucide-react'
+import {
+  EmptyState,
+  LoadingState,
+  Page,
+  PageActions,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+  SectionCard,
+  SectionHeading,
+} from '@/components/ui/page'
 
 type Plan = {
   code: 'solo_realtor' | 'agency_team' | 'enterprise'
@@ -111,38 +123,49 @@ export default function BillingPage() {
   }
 
   const formatStatus = (value?: string) => value?.replace(/_/g, ' ') || 'pending'
+  const expiryDate = subscription?.subscription_expires_at
+    ? new Date(subscription.subscription_expires_at)
+    : null
+  const daysRemaining = expiryDate
+    ? Math.max(0, Math.ceil((expiryDate.getTime() - Date.now()) / 86_400_000))
+    : null
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-        <h1 className="text-2xl font-bold text-slate-900">Plans & billing</h1>
-        <p className="mt-1 text-sm text-slate-500">Manage your real-estate automation plan and secure hosted payments.</p>
-      </motion.div>
+    <Page className="mx-auto max-w-5xl">
+      <PageHeader>
+        <PageHeading>
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700"><CreditCard className="h-4 w-4" />Subscription</div>
+          <PageTitle>Plans and billing</PageTitle>
+          <PageDescription>See the exact subscription period, select a plan, and continue to a secure hosted checkout.</PageDescription>
+        </PageHeading>
+        <PageActions>
+          <Button variant="outline" className="w-full sm:w-auto" onClick={refresh} disabled={loading}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</Button>
+        </PageActions>
+      </PageHeader>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <SectionCard>
+        <SectionHeading>
           <div>
             <h2 className="font-semibold text-slate-900">Current subscription</h2>
-            <p className="text-sm text-slate-500">Workspace subscription and payment history</p>
+            <p className="text-sm text-slate-500">Dates come from the active subscription record, including calendar-length months.</p>
           </div>
-          <Button variant="outline" onClick={refresh} disabled={loading}>Refresh</Button>
-        </div>
-        {loading ? <p className="mt-4 text-sm text-slate-500">Loading billing details…</p> : (
+        </SectionHeading>
+        {loading ? <LoadingState label="Loading billing details…" className="min-h-32 border-0 bg-slate-50" /> : (
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Plan</span><p className="mt-1 font-semibold">{subscription?.subscription_plan || 'trial'}</p></div>
             <div className="rounded-xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Status</span><p className="mt-1 font-semibold capitalize">{formatStatus(subscription?.subscription_status)}</p></div>
-            <div className="rounded-xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Expires</span><p className="mt-1 font-semibold">{subscription?.subscription_expires_at ? new Date(subscription.subscription_expires_at).toLocaleDateString() : 'Not activated'}</p></div>
+            <div className="rounded-xl bg-slate-50 p-4"><span className="text-xs text-slate-500">Expires</span><p className="mt-1 font-semibold">{expiryDate ? expiryDate.toLocaleDateString('en-NG', { dateStyle: 'medium' }) : 'Not activated'}</p>{daysRemaining !== null && <p className="mt-1 text-xs text-slate-500">{daysRemaining} day{daysRemaining === 1 ? '' : 's'} remaining</p>}</div>
           </div>
         )}
         {invoice && <p className="mt-4 text-sm text-slate-700">
           Invoice #{invoice.id} · Total {money(invoice.total_ngn)} · Paid {money(invoice.paid_ngn)} · Balance {money(invoice.total_ngn - invoice.paid_ngn)}
         </p>}
-      </section>
+      </SectionCard>
 
-      <section className="grid gap-4 lg:grid-cols-3">
+      <section aria-label="Available plans" className="grid gap-4 lg:grid-cols-3">
         {plans.map(item => (
-          <button key={item.code} type="button" onClick={() => setPlan(item.code)}
-            className={`rounded-2xl border bg-white p-5 text-left shadow-sm transition ${plan === item.code ? 'border-emerald-500 ring-2 ring-emerald-100' : 'border-slate-200 hover:border-slate-300'}`}>
+          <button key={item.code} type="button" aria-pressed={plan === item.code} onClick={() => setPlan(item.code)}
+            className={`min-h-56 rounded-2xl border bg-white p-5 text-left shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${plan === item.code ? 'border-emerald-500 ring-2 ring-emerald-100' : 'border-slate-200 hover:border-slate-300'}`}>
             <span className="text-xs font-semibold uppercase tracking-wide text-emerald-700">{item.code === 'agency_team' ? 'Most popular' : item.code === 'enterprise' ? 'VIP' : 'Starter'}</span>
             <h3 className="mt-2 text-lg font-bold text-slate-900">{item.name}</h3>
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{money(item.monthlyPriceNgn)}<span className="text-sm font-normal text-slate-500"> / month</span></p>
@@ -153,9 +176,8 @@ export default function BillingPage() {
         ))}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="font-semibold text-slate-900">Start a payment</h2>
-        <p className="mt-1 text-sm text-slate-500">Payments are completed on the provider's hosted checkout page. Card details are never collected by this application.</p>
+      <SectionCard>
+        <SectionHeading><div><h2 className="font-semibold text-slate-900">Start a payment</h2><p className="mt-1 text-sm text-slate-500">Payments are completed on the provider&apos;s hosted checkout page. Card details are never collected by this application.</p></div></SectionHeading>
         <div className="mt-5 grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
             <Label>Billing period</Label>
@@ -183,26 +205,26 @@ export default function BillingPage() {
             <Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="accounts@yourcompany.com" />
           </div>
         </div>
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-slate-50 p-4">
+        <div className="mt-5 flex flex-col gap-4 rounded-xl bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div><p className="text-xs text-slate-500">Amount to pay now</p><p className="text-2xl font-bold text-slate-900">{money(amount)}</p></div>
-          <Button onClick={startCheckout} disabled={checkout || loading || amount <= 0 || user?.role !== 'owner'}>{checkout ? 'Opening checkout…' : 'Continue to secure payment'}</Button>
+          <Button className="w-full sm:w-auto" onClick={startCheckout} disabled={checkout || loading || amount <= 0 || user?.role !== 'owner'}>{checkout ? 'Opening checkout…' : 'Continue to secure payment'}</Button>
         </div>
         <p className="mt-3 text-xs leading-relaxed text-slate-500">For 6-month and annual subscriptions, the upfront payment is 60% and 70% respectively; the remaining subscription balance is a separate payment. On every plan, the setup deposit and setup balance count toward the same first monthly invoice. Paying both settles that month in full. The setup balance is due after the 24-hour live setup window stated in the published plan.</p>
         {user?.role !== 'owner' ? <p className="mt-2 text-sm text-amber-700">Only the workspace owner can initiate payments.</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-red-600">{error}</p> : null}
-      </section>
+      </SectionCard>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="font-semibold text-slate-900">Recent transactions</h2>
+      <SectionCard>
+        <SectionHeading><div><h2 className="font-semibold text-slate-900">Recent transactions</h2><p className="mt-1 text-sm text-slate-500">Payment attempts and successful charges for this workspace.</p></div></SectionHeading>
         <div className="mt-3 divide-y divide-slate-100">
           {transactions.length ? transactions.map(tx => (
             <div key={tx.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
               <div><p className="font-medium text-slate-800">{tx.plan_code} · {formatStatus(tx.payment_type)}</p><p className="text-xs text-slate-500">{tx.reference} · {new Date(tx.created_at).toLocaleString()}</p></div>
               <div className="text-right"><p className="font-semibold">{money(tx.amount_ngn)}</p><p className="text-xs capitalize text-slate-500">{formatStatus(tx.status)}</p></div>
             </div>
-          )) : <p className="py-4 text-sm text-slate-500">No payment transactions yet.</p>}
+          )) : <EmptyState icon={ReceiptText} title="No payment transactions yet" description="Completed and pending transactions will appear here." className="min-h-40 border-0" />}
         </div>
-      </section>
-    </div>
+      </SectionCard>
+    </Page>
   )
 }

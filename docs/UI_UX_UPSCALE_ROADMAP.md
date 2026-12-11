@@ -29,7 +29,9 @@ Last updated: 11 December 2026
 | Content Approval | Implemented; visual QA pending | Mobile-first post controls, consistent previews, full-width approval actions, and standard empty state |
 | Property Vault | Implemented; visual QA pending | Responsive listing cards, safer media actions, autosaved form retained, and sticky mobile save action |
 | Media Library | Implemented; visual QA pending | Responsive upload flow, mobile-safe asset actions, extraction visibility, and standard loading/empty states |
-| Remaining customer screens | Not started | Setup, settings, contact/lead details, team, and billing follow next |
+| Setup and Settings | Implemented; visual QA pending | Consistent page hierarchy, clearer setup progress, mobile controls, and simplified settings layout |
+| Team and Billing | Implemented; visual QA pending | Mobile-safe member administration, permission state, exact expiry visibility, plan selection, checkout, and transaction states |
+| Remaining customer screens | Not started | Contact/lead details and social settings follow next |
 | Admin, auth, marketing, and legal | Not started | Follow the phase order below |
 
 ### Validation log
@@ -37,6 +39,7 @@ Last updated: 11 December 2026
 - 11 December 2026: shared shell and design-system foundation completed a clean Next.js production build covering all 31 generated routes.
 - 11 December 2026: Dashboard, Chats, Contacts, and Leads/Buyer Finder completed TypeScript validation after their first responsive migration.
 - 11 December 2026: Content Automation, Content Approval, Property Vault, and Media Library completed their first responsive migration and TypeScript validation.
+- 11 December 2026: Setup, Settings, Team, and Billing completed their first responsive migration. Header clutter and narrow-screen Dashboard overflow were corrected; mobile action bars no longer cover form content.
 
 ## Definition of done
 

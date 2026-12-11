@@ -219,7 +219,7 @@ export default function ContentAutomationPage() {
         </div>
       </SectionCard>
 
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-col-reverse gap-2 border-y border-slate-200 bg-white/95 p-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur sm:static sm:mx-0 sm:flex-row sm:justify-end sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none"><Button type="submit" variant="outline" className="w-full sm:w-auto" disabled={saving || running}>{saving && !running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Save settings</Button><Button type="button" className="w-full sm:w-auto" onClick={runNow} disabled={saving || running}>{running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}Generate next plan now</Button></div>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button type="submit" variant="outline" className="w-full sm:w-auto" disabled={saving || running}>{saving && !running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Save settings</Button><Button type="button" className="w-full sm:w-auto" onClick={runNow} disabled={saving || running}>{running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}Generate next plan now</Button></div>
     </form>
   </Page>
 }

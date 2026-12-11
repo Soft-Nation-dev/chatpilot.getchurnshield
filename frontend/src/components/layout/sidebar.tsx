@@ -11,6 +11,7 @@ import {
   FileCheck2,
   FolderOpen,
   LayoutDashboard,
+  LogOut,
   MessageSquareText,
   Search,
   Settings,
@@ -127,7 +128,7 @@ function Brand() {
 function SidebarContent({ mobile = false }: { mobile?: boolean }) {
   const pathname = usePathname()
   const { setOpen } = useSidebar()
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
 
   return (
     <>
@@ -213,6 +214,17 @@ function SidebarContent({ mobile = false }: { mobile?: boolean }) {
             </span>
           </span>
         </Link>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false)
+            logout()
+          }}
+          className="mt-2 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-slate-500 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+        >
+          <LogOut className="h-[18px] w-[18px]" />
+          Sign out
+        </button>
       </div>
     </>
   )
