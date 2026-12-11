@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
+import { EmptyState, PageDescription, PageHeader, PageHeading, PageTitle } from '@/components/ui/page'
+import { Users } from 'lucide-react'
 
 type BotFilter = 'all' | 'on' | 'off'
 type ActiveWithin = 'all' | '24h' | '7d'
@@ -109,14 +111,14 @@ export default function ContactsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-foreground">Contacts</h2>
-          <p className="mt-1 text-muted-foreground">
+      <PageHeader>
+        <PageHeading>
+          <PageTitle>Contacts</PageTitle>
+          <PageDescription>
             {contacts?.total ?? 0} {hasActiveFilters ? 'matching' : 'total'} contacts
-          </p>
-        </div>
-      </div>
+          </PageDescription>
+        </PageHeading>
+      </PageHeader>
 
       <div className="space-y-3">
         <div className="relative max-w-md">
@@ -199,21 +201,30 @@ export default function ContactsPage() {
         <>
           <div className="space-y-2">
             {contacts.data.map((contact, i) => (
-              <motion.div
+              <motion.article
                 key={contact.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(i * 0.03, 0.3) }}
                 onClick={() => router.push(`/contacts/${contact.id}`)}
-                className="group flex cursor-pointer items-center gap-4 rounded-xl border border-slate-200/60 bg-white p-4 transition-all duration-200 hover:border-emerald-200/50 hover:shadow-md"
+                onKeyDown={event => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    router.push(`/contacts/${contact.id}`)
+                  }
+                }}
+                role="link"
+                tabIndex={0}
+                aria-label={`Open ${displayName(contact)}`}
+                className="group flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 transition-all duration-200 hover:border-emerald-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 sm:items-center sm:gap-4"
               >
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-lg font-bold text-white shadow-sm">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-sm font-bold text-white shadow-sm sm:h-12 sm:w-12 sm:rounded-full sm:text-lg">
                   {(contact.name || contact.whatsapp_profile_name || '?')[0]?.toUpperCase()}
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="mb-1 flex items-center justify-between">
-                    <div className="flex items-center gap-2 truncate">
+                  <div className="mb-1 flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
                       <h4 className="truncate font-semibold text-foreground">{displayName(contact)}</h4>
                       {contact.needs_review && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
@@ -231,19 +242,20 @@ export default function ContactsPage() {
                       {timeAgo(contact.last_message_received)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <p className="max-w-[300px] truncate text-sm text-muted-foreground">{lastMsg(contact)}</p>
-                    <div className="ml-2 flex shrink-0 items-center gap-2">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="truncate text-sm text-muted-foreground sm:max-w-[300px]">{lastMsg(contact)}</p>
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3 sm:ml-2 sm:shrink-0 sm:border-0 sm:pt-0">
                       {contact.total_messages > 0 && (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-muted-foreground">
                           {contact.total_messages} msgs
                         </span>
                       )}
-                      <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                         <span className={`text-[10px] font-medium ${contact.is_bot_activated ? 'text-emerald-600' : 'text-slate-400'}`}>
                           {contact.is_bot_activated ? 'Bot On' : 'Bot Off'}
                         </span>
                         <Switch
+                          aria-label={`${contact.is_bot_activated ? 'Pause' : 'Enable'} AI for ${displayName(contact)}`}
                           checked={!!contact.is_bot_activated}
                           onCheckedChange={() => toggleBot(contact.id, !!contact.is_bot_activated)}
                           disabled={togglingId === contact.id}
@@ -257,31 +269,15 @@ export default function ContactsPage() {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-emerald-500">
                   <path d="m9 18 6-6-6-6" />
                 </svg>
-              </motion.div>
+              </motion.article>
             ))}
             {contacts.data.length === 0 && (
-              <div className="py-16 text-center">
-                <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="rgb(148,163,184)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-7 w-7">
-                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                    <circle cx="9" cy="7" r="4" />
-                  </svg>
-                </div>
-                <p className="font-medium text-muted-foreground">
-                  {hasActiveFilters ? 'No contacts match these filters' : 'No contacts found'}
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {hasActiveFilters ? 'Try clearing filters or a different search.' : 'Contacts will appear here when customers message you.'}
-                </p>
-                {hasActiveFilters && (
-                  <button
-                    onClick={clearFilters}
-                    className="mt-4 text-sm font-semibold text-emerald-700 hover:text-emerald-900"
-                  >
-                    Clear filters
-                  </button>
-                )}
-              </div>
+              <EmptyState
+                icon={Users}
+                title={hasActiveFilters ? 'No contacts match these filters' : 'No contacts yet'}
+                description={hasActiveFilters ? 'Try clearing the filters or using a different search.' : 'Contacts will appear here when customers message your connected WhatsApp number.'}
+                action={hasActiveFilters ? <Button variant="outline" onClick={clearFilters}>Clear filters</Button> : undefined}
+              />
             )}
           </div>
 
@@ -333,7 +329,7 @@ function FilterPill({
       type="button"
       onClick={onClick}
       className={cn(
-        'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-all',
+        'inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500',
         active ? activeStyles : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50',
       )}
     >
@@ -353,14 +349,14 @@ function Segmented<T extends string>({
   options: { value: T; label: string }[]
 }) {
   return (
-    <div className="inline-flex h-9 items-center rounded-full border border-slate-200 bg-white p-0.5">
+    <div className="inline-flex h-10 items-center rounded-full border border-slate-200 bg-white p-0.5">
       {options.map(opt => (
         <button
           key={opt.value}
           type="button"
           onClick={() => onChange(opt.value)}
           className={cn(
-            'inline-flex h-8 items-center rounded-full px-3 text-sm font-medium transition-all',
+            'inline-flex h-9 items-center rounded-full px-3 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500',
             value === opt.value
               ? 'bg-slate-900 text-white shadow-sm'
               : 'text-slate-600 hover:text-slate-900',

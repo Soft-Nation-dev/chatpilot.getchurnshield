@@ -7,6 +7,16 @@ import { useAuth } from '@/context/auth-context'
 import api from '@/lib/api'
 import { Contact, DashboardStats, PaginatedResponse } from '@/lib/types'
 import { Switch } from '@/components/ui/switch'
+import { Button } from '@/components/ui/button'
+import {
+  EmptyState,
+  ErrorState,
+  PageDescription,
+  PageHeader,
+  PageHeading,
+  PageTitle,
+} from '@/components/ui/page'
+import { ArrowRight, MessageSquareText, RefreshCw } from 'lucide-react'
 
 const container = {
   hidden: { opacity: 0 },
@@ -26,6 +36,7 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [recentContacts, setRecentContacts] = useState<Contact[]>([])
   const [toggling, setToggling] = useState(false)
+  const [dashboardError, setDashboardError] = useState('')
   const companyId = user?.company_id
 
   const fetchStats = useCallback(async () => {
@@ -33,7 +44,10 @@ export default function DashboardPage() {
     try {
       const res = await api.get(`/companies/${companyId}/dashboard`)
       setStats(res.data)
-    } catch {}
+      setDashboardError('')
+    } catch {
+      setDashboardError('Your workspace overview could not be loaded. Check your connection and try again.')
+    }
   }, [companyId])
 
   const fetchRecent = useCallback(async () => {
@@ -79,6 +93,16 @@ export default function DashboardPage() {
     if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
     if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
     return `${Math.floor(diff / 86400)}d ago`
+  }
+
+  if (!stats && dashboardError) {
+    return (
+      <ErrorState
+        title="Dashboard unavailable"
+        description={dashboardError}
+        action={<Button onClick={fetchStats}><RefreshCw className="h-4 w-4" />Try again</Button>}
+      />
+    )
   }
 
   if (!stats) {
@@ -170,20 +194,23 @@ export default function DashboardPage() {
       variants={container}
       initial="hidden"
       animate="show"
-      className="space-y-8"
+      className="space-y-6 lg:space-y-8"
     >
       <motion.div variants={item}>
-        <h2 className="text-2xl font-bold tracking-tight text-foreground">
-          Welcome back{user?.company_name ? `, ${user.company_name}` : ''}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Here&apos;s your business overview.
-        </p>
+        <PageHeader>
+          <PageHeading>
+            <PageTitle>Welcome back{user?.company_name ? `, ${user.company_name}` : ''}</PageTitle>
+            <PageDescription>Monitor conversations, automation and the work that needs your attention.</PageDescription>
+          </PageHeading>
+          <Link href="/chats" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+            Open inbox <ArrowRight className="h-4 w-4" />
+          </Link>
+        </PageHeader>
       </motion.div>
 
       {!stats.whatsapp_connected && (
         <motion.div variants={item}>
-          <div className="relative overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-orange-50 to-amber-50 p-6">
+          <div className="relative overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-orange-50 to-amber-50 p-4 sm:p-6">
             <div className="absolute -right-10 -top-10 h-32 w-32 rounded-full bg-amber-200/60 blur-2xl" />
             <div className="relative flex flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
               <div className="flex items-start gap-4">
@@ -214,7 +241,7 @@ export default function DashboardPage() {
               </div>
               <Link
                 href="/setup"
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-amber-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-amber-700"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 sm:w-auto"
               >
                 Connect now
                 <svg
@@ -414,6 +441,7 @@ export default function DashboardPage() {
                 </p>
               </div>
               <Switch
+                aria-label={stats.is_bot_activated ? 'Pause AI replies' : 'Enable AI replies'}
                 checked={stats.is_bot_activated}
                 onCheckedChange={toggleBot}
                 disabled={toggling}
@@ -488,25 +516,13 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : (
-              <div className="px-6 py-14 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-50">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="h-6 w-6 text-slate-400"
-                  >
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
-                </div>
-                <p className="mt-4 text-sm font-medium text-foreground">
-                  No conversations yet
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Share your WhatsApp number — customers will show up here the
-                  moment they message you.
-                </p>
+              <div className="p-4 sm:p-6">
+                <EmptyState
+                  icon={MessageSquareText}
+                  title="No conversations yet"
+                  description="Customers will appear here as soon as they message your connected WhatsApp number."
+                  className="min-h-48"
+                />
               </div>
             )}
           </div>
@@ -515,7 +531,7 @@ export default function DashboardPage() {
 
       <motion.div variants={item}>
         <h3 className="mb-3 font-semibold text-foreground">Quick actions</h3>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {[
             {
               href: '/content',

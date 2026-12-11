@@ -4,8 +4,8 @@
 
 @layer base {
   :root {
-    --background: 220 20% 97%;
-    --foreground: 224 71% 4%;
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 224 71% 4%;
     --popover: 0 0% 100%;
@@ -23,7 +23,17 @@
     --border: 220 13% 91%;
     --input: 220 13% 91%;
     --ring: 142 76% 36%;
-    --radius: 0.75rem;
+    --radius: 0.875rem;
+
+    --surface: 0 0% 100%;
+    --surface-subtle: 210 40% 98%;
+    --surface-raised: 0 0% 100%;
+    --success: 160 84% 32%;
+    --warning: 38 92% 50%;
+    --danger: 0 72% 51%;
+    --info: 217 91% 60%;
+    --app-sidebar-width: 16rem;
+    --app-header-height: 4.5rem;
 
     --emerald-50: 152 81% 96%;
     --emerald-100: 149 80% 90%;
@@ -39,6 +49,18 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "rlig" 1, "calt" 1;
+    text-rendering: optimizeLegibility;
+  }
+  html {
+    min-width: 320px;
+    background: hsl(var(--background));
+  }
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
   }
   ::selection {
     background: hsl(142 76% 36% / 0.2);
@@ -111,6 +133,26 @@
   }
   .animation-delay-4000 {
     animation-delay: 4s;
+  }
+  .app-card {
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)];
+  }
+  .app-focus {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2;
+  }
+  .safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

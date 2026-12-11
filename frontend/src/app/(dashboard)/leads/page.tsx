@@ -13,8 +13,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/error'
-import { AlertTriangle, CheckCircle2, Clock3, RefreshCw } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock3, RefreshCw, UserRoundSearch } from 'lucide-react'
 import { BuyerFinderDiscoveryPanel } from '@/components/buyer-finder/buyer-finder-discovery-panel'
+import { EmptyState, PageDescription, PageHeader, PageHeading, PageTitle } from '@/components/ui/page'
 
 const STATUSES = ['all', 'new', 'qualified', 'nurturing', 'handoff', 'closed', 'disqualified']
 const CHAT_STATE_LABELS: Record<string, string> = {
@@ -150,12 +151,12 @@ export default function LeadsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold text-foreground">Buyer Finder</h2>
-          <p className="mt-1 text-muted-foreground">Discover and work high-intent property buyers.</p>
-        </div>
-      </div>
+      <PageHeader>
+        <PageHeading>
+          <PageTitle>Buyer Finder</PageTitle>
+          <PageDescription>Discover, review and work high-intent property buyers from your connected sources.</PageDescription>
+        </PageHeading>
+      </PageHeader>
 
       {notConnected && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
@@ -178,7 +179,7 @@ export default function LeadsPage() {
             {usage && <Badge variant="outline">{usage.remaining} monthly left</Badge>}
           </div>
           {usage && (
-            <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="mt-4 grid gap-2 min-[380px]:grid-cols-3">
               <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-400">Monthly</p><p className="mt-1 font-semibold text-slate-800">{usage.used}/{usage.quota}</p></div>
               <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-400">Today</p><p className="mt-1 font-semibold text-slate-800">{usage.daily_used}/{usage.daily_limit}</p></div>
               <div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-600">Available</p><p className="mt-1 font-semibold text-emerald-800">{Math.min(usage.remaining, usage.daily_remaining)}</p></div>
@@ -194,9 +195,9 @@ export default function LeadsPage() {
           <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold text-slate-900">Outreach</h3><p className="text-sm text-slate-500">Queue messages for selected leads, or let AI open qualified conversations.</p></div><Badge variant="secondary">{selectedIds.length} selected</Badge></div>
           <Textarea value={bulkMessage} onChange={event => setBulkMessage(event.target.value)} placeholder="Write a manual outreach message…" className="mt-4 min-h-20" />
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => runBulkAction('message')} disabled={!selectedIds.length || bulkAction !== null}>{bulkAction === 'message' ? 'Queuing…' : 'Message selected'}</Button>
-            <Button size="sm" variant="outline" onClick={() => runBulkAction('ai')} disabled={!selectedIds.length || bulkAction !== null}>AI outreach selected</Button>
-            <Button size="sm" variant="outline" onClick={() => runBulkAction('ai', true)} disabled={bulkAction !== null || !leads.length} className="text-emerald-700">AI outreach all qualified</Button>
+            <Button size="sm" onClick={() => runBulkAction('message')} disabled={!selectedIds.length || bulkAction !== null} className="w-full sm:w-auto">{bulkAction === 'message' ? 'Queuing…' : 'Message selected'}</Button>
+            <Button size="sm" variant="outline" onClick={() => runBulkAction('ai')} disabled={!selectedIds.length || bulkAction !== null} className="w-full sm:w-auto">AI outreach selected</Button>
+            <Button size="sm" variant="outline" onClick={() => runBulkAction('ai', true)} disabled={bulkAction !== null || !leads.length} className="w-full text-emerald-700 sm:w-auto">AI outreach all qualified</Button>
           </div>
         </div>
       </div>
@@ -212,6 +213,51 @@ export default function LeadsPage() {
       </div>
 
       <div className="rounded-2xl border border-slate-200/60 bg-white overflow-hidden">
+        <div className="divide-y divide-slate-100 md:hidden">
+          {leads.map(lead => {
+            const operation = automationSummary(lead)
+            const OperationIcon = operation.icon
+            return (
+              <article key={lead.id} className="space-y-3 p-4">
+                <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${lead.name || 'lead'}`}
+                    checked={selectedIds.includes(lead.id)}
+                    onChange={() => toggleSelected(lead.id)}
+                    className="mt-1 h-5 w-5 shrink-0 accent-emerald-600"
+                  />
+                  <button type="button" onClick={() => router.push(`/buyer-finder/${lead.id}`)} className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+                    <span className="block truncate font-bold text-slate-900">{lead.name || 'Unknown buyer'}</span>
+                    <span className="mt-0.5 block text-sm text-slate-500">{lead.phone ? `+${lead.phone}` : 'No WhatsApp number'}</span>
+                  </button>
+                  <Badge variant={badgeVariant(lead.status)} className="shrink-0 capitalize">{lead.status}</Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-xl bg-slate-50 p-2.5"><p className="text-slate-400">Location</p><p className="mt-1 truncate font-medium text-slate-700">{lead.location_state || 'Not provided'}</p></div>
+                  <div className="rounded-xl bg-slate-50 p-2.5"><p className="text-slate-400">Source</p><p className="mt-1 truncate font-medium text-slate-700">{lead.source || 'Not provided'}</p></div>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                  <div className={`flex min-w-0 items-center gap-1.5 text-xs capitalize ${operation.tone}`}>
+                    <OperationIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{operation.label}</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-xs text-slate-500">AI {lead.is_bot_activated ? 'on' : 'off'}</span>
+                    <Switch
+                      aria-label={`${lead.is_bot_activated ? 'Pause' : 'Enable'} AI for ${lead.name || 'this lead'}`}
+                      checked={lead.is_bot_activated}
+                      onCheckedChange={() => toggleBot(lead.id, lead.is_bot_activated)}
+                      disabled={togglingId === lead.id}
+                      className={lead.is_bot_activated ? '!bg-emerald-500' : '!bg-slate-300'}
+                    />
+                  </div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+        <div className="hidden md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -263,10 +309,10 @@ export default function LeadsPage() {
             })}
           </TableBody>
         </Table>
+        </div>
         {leads.length === 0 && (
-          <div className="py-16 text-center">
-            <p className="font-medium text-muted-foreground">No leads yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">Buyers who message your WhatsApp will appear here.</p>
+          <div className="p-4 sm:p-6">
+            <EmptyState icon={UserRoundSearch} title="No leads yet" description="Qualified buyers discovered from your configured sources will appear here." />
           </div>
         )}
       </div>

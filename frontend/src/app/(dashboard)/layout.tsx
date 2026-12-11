@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/context/auth-context'
 import { Sidebar, SidebarProvider } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
+import { MobileBottomNav } from '@/components/layout/mobile-bottom-nav'
 import { motion } from 'framer-motion'
 
 export default function DashboardLayout({
@@ -51,19 +52,21 @@ export default function DashboardLayout({
 
   return (
     <SidebarProvider>
-      <div className="flex h-screen gradient-bg gradient-mesh">
+      <div className="flex h-dvh bg-slate-50">
         <Sidebar />
-        <div className="flex flex-1 flex-col overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <Header />
-          <main className="flex-1 overflow-auto p-6 lg:p-8">
+          <main className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 pb-24 sm:px-6 md:pb-6 lg:px-8 lg:py-7">
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3 }}
+              className="mx-auto w-full max-w-[1600px]"
             >
               {children}
             </motion.div>
           </main>
+          <MobileBottomNav />
         </div>
       </div>
     </SidebarProvider>

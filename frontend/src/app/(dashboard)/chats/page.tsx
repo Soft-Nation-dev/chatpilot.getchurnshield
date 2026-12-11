@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  ArrowDown,
+  ArrowLeft,
   ChevronDown,
   ChevronUp,
   CircleX,
@@ -63,6 +65,7 @@ export default function ChatsPage() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [actionNotice, setActionNotice] = useState("");
+  const [hasNewMessages, setHasNewMessages] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesViewportRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
@@ -128,6 +131,7 @@ export default function ChatsPage() {
     setShowOperations(false);
     setActionError("");
     setActionNotice("");
+    setHasNewMessages(false);
     shouldAutoScrollRef.current = true;
     fetchMessages(contact.id);
   };
@@ -190,6 +194,9 @@ export default function ChatsPage() {
   useEffect(() => {
     if (shouldAutoScrollRef.current) {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      setHasNewMessages(false);
+    } else if (messages.length) {
+      setHasNewMessages(true);
     }
   }, [messages]);
 
@@ -259,7 +266,7 @@ export default function ChatsPage() {
         : STATE_LABELS[contact.chat_state] || "New";
 
   return (
-    <div className="flex h-[calc(100vh-8rem)] -m-6 lg:-m-8 rounded-2xl overflow-hidden border border-slate-200/60 bg-white shadow-sm">
+    <div className="-mx-4 -my-5 flex h-[calc(100dvh-132px)] overflow-hidden border-y border-slate-200/70 bg-white shadow-sm sm:-mx-6 md:m-0 md:h-[calc(100dvh-7.5rem)] md:rounded-2xl md:border lg:h-[calc(100dvh-8rem)]">
       <div
         className={`${showMobileChat ? "hidden md:flex" : "flex"} w-full md:w-[340px] lg:w-[380px] flex-col border-r border-slate-200/60 bg-white`}
       >
@@ -300,12 +307,13 @@ export default function ChatsPage() {
           {contacts ? (
             contacts.data.length > 0 ? (
               contacts.data.map((contact) => (
-                <div
+                <button
+                  type="button"
                   key={contact.id}
                   onClick={() => selectContact(contact)}
-                  className={`flex items-center gap-3 px-4 py-3 cursor-pointer transition-all duration-150 border-b border-slate-50 ${
+                  className={`flex min-h-[68px] w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
                     selectedContact?.id === contact.id
-                      ? "bg-emerald-50/80 border-l-2 border-l-emerald-500"
+                      ? "border-l-2 border-l-emerald-500 bg-emerald-50/80"
                       : "hover:bg-slate-50/80"
                   }`}
                 >
@@ -332,7 +340,7 @@ export default function ChatsPage() {
                       </span>
                     </div>
                   </div>
-                </div>
+                </button>
               ))
             ) : (
               <div className="flex flex-col items-center justify-center h-full py-16">
@@ -373,29 +381,18 @@ export default function ChatsPage() {
       </div>
 
       <div
-        className={`${!showMobileChat ? "hidden md:flex" : "flex"} flex-1 flex-col bg-white`}
+        className={`${!showMobileChat ? "hidden md:flex" : "flex"} relative min-w-0 flex-1 flex-col bg-white`}
       >
         {selectedContact ? (
           <>
-            <div className="flex items-center gap-3 border-b border-slate-100 bg-white px-5 py-3">
+            <div className="flex min-h-[64px] items-center gap-2 border-b border-slate-100 bg-white px-3 py-2 sm:gap-3 sm:px-5 sm:py-3">
               <button
+                type="button"
                 onClick={() => setShowMobileChat(false)}
-                className="md:hidden text-muted-foreground hover:text-foreground transition-colors"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 md:hidden"
+                aria-label="Back to conversations"
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="m12 19-7-7 7-7" />
-                  <path d="M19 12H5" />
-                </svg>
+                <ArrowLeft className="h-5 w-5" />
               </button>
               <div className="h-9 w-9 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-white font-bold text-xs shadow-sm">
                 {displayName(selectedContact)[0]?.toUpperCase()}
@@ -428,7 +425,7 @@ export default function ChatsPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-8 shrink-0 text-xs"
+                    className="h-10 shrink-0 text-xs"
                     disabled={!!actionLoading}
                     onClick={() => runAction("soft_review")}
                     title="Pause replies while AI watches for a clear new business enquiry"
@@ -440,7 +437,7 @@ export default function ChatsPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-8 shrink-0 text-xs"
+                    className="h-10 shrink-0 text-xs"
                     disabled={!!actionLoading}
                     onClick={() => runAction("resume")}
                   >
@@ -451,7 +448,7 @@ export default function ChatsPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-8 shrink-0 text-xs text-red-700 hover:bg-red-50 hover:text-red-800"
+                  className="h-10 shrink-0 text-xs text-red-700 hover:bg-red-50 hover:text-red-800"
                   disabled={!!actionLoading || reviewMode === "HARD_TAKEOVER"}
                   onClick={() => runAction("hard_takeover")}
                   title="Block every AI reply until a team member manually resumes it"
@@ -463,7 +460,7 @@ export default function ChatsPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-8 shrink-0 text-xs"
+                    className="h-10 shrink-0 text-xs"
                     disabled={!!actionLoading}
                     onClick={() => runAction("reopen")}
                   >
@@ -474,7 +471,7 @@ export default function ChatsPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-8 shrink-0 text-xs"
+                    className="h-10 shrink-0 text-xs"
                     disabled={!!actionLoading}
                     onClick={() => runAction("close")}
                   >
@@ -485,7 +482,7 @@ export default function ChatsPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-8 shrink-0 text-xs"
+                  className="h-10 shrink-0 text-xs"
                   disabled={
                     !!actionLoading ||
                     selectedContact.chat_state === "CONCLUDED_CLOSED" ||
@@ -533,7 +530,7 @@ export default function ChatsPage() {
                         : "AI can answer incoming business questions. You can switch to soft review or hard takeover at any time."}
                 </p>
               </div>
-              <div className="mt-2 grid grid-cols-[1fr_1fr_auto] items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
+              <div className="mt-2 grid gap-3 rounded-xl bg-slate-50 px-3 py-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-center sm:gap-2">
                 <div className="min-w-0">
                   <p className="text-[10px] uppercase tracking-wide text-slate-400">
                     Last run
@@ -558,7 +555,7 @@ export default function ChatsPage() {
                 </div>
                 <button
                   onClick={() => setShowOperations((value) => !value)}
-                  className="flex items-center gap-1 text-xs font-medium text-emerald-700"
+                  className="flex min-h-10 items-center gap-1 justify-self-start rounded-lg px-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 sm:justify-self-auto"
                 >
                   Details{" "}
                   {showOperations ? (
@@ -641,13 +638,15 @@ export default function ChatsPage() {
               onScroll={() => {
                 const viewport = messagesViewportRef.current;
                 if (!viewport) return;
-                shouldAutoScrollRef.current =
+                const atBottom =
                   viewport.scrollHeight -
                     viewport.scrollTop -
                     viewport.clientHeight <
                   120;
+                shouldAutoScrollRef.current = atBottom;
+                if (atBottom) setHasNewMessages(false);
               }}
-              className="flex-1 overflow-auto bg-[#f0f2f5] px-4 py-4 sm:px-6"
+              className="flex-1 overflow-auto bg-slate-100 px-3 py-4 sm:px-6"
             >
               {loadingMessages ? (
                 <div className="flex items-center justify-center h-full">
@@ -685,7 +684,7 @@ export default function ChatsPage() {
                           className={`flex mb-1.5 ${msg.author_type === "human" ? "justify-start" : "justify-end"}`}
                         >
                           <div
-                            className={`relative max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm ${
+                            className={`relative max-w-[88%] rounded-2xl px-3.5 py-2 shadow-sm sm:max-w-[75%] ${
                               msg.author_type === "human"
                                 ? "bg-white text-foreground rounded-tl-md"
                                 : msg.author_type === "user_whatsapp"
@@ -749,6 +748,20 @@ export default function ChatsPage() {
                 </div>
               )}
             </div>
+
+            {hasNewMessages && (
+              <button
+                type="button"
+                onClick={() => {
+                  shouldAutoScrollRef.current = true;
+                  setHasNewMessages(false);
+                  bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+                }}
+                className="absolute bottom-12 left-1/2 z-20 inline-flex h-10 -translate-x-1/2 items-center gap-2 rounded-full bg-slate-950 px-4 text-xs font-semibold text-white shadow-lg transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+              >
+                <ArrowDown className="h-3.5 w-3.5" /> New messages
+              </button>
+            )}
 
             <div className="border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-center">
               <p className="text-xs text-muted-foreground">

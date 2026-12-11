@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, CheckCheck, LogOut, Menu } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import { useSidebar } from "./sidebar";
 import { Button } from "@/components/ui/button";
@@ -109,56 +110,30 @@ export function Header() {
   };
 
   return (
-    <header className="relative isolate z-[100] flex h-16 items-center justify-between border-b border-slate-200/60 bg-white/60 px-6 backdrop-blur-xl">
+    <header className="relative isolate z-[120] flex h-[60px] shrink-0 items-center justify-between border-b border-slate-200/70 bg-white/90 px-3 backdrop-blur-xl sm:px-4 md:h-[72px] lg:px-6">
       <div className="flex items-center gap-3">
         <button
+          type="button"
           onClick={() => setOpen(true)}
-          className="md:hidden h-9 w-9 rounded-lg flex items-center justify-center hover:bg-slate-100 transition-colors text-slate-600"
+          className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 md:hidden"
+          aria-label="Open navigation"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="4" x2="20" y1="12" y2="12" />
-            <line x1="4" x2="20" y1="6" y2="6" />
-            <line x1="4" x2="20" y1="18" y2="18" />
-          </svg>
+          <Menu className="h-5 w-5" />
         </button>
-        <div className="md:hidden flex items-center gap-2">
-          <div className="h-8 w-8 rounded-lg gradient-primary flex items-center justify-center">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="white"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
-          </div>
-          <span className="text-lg font-bold text-gradient">
-            Outbound Engine
+        <Link href="/dashboard" className="flex items-center gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 md:hidden">
+          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+            <Image src="/logo-mark.svg" alt="" width={29} height={29} priority />
           </span>
-        </div>
+          <span className="hidden text-sm font-bold tracking-tight text-slate-950 min-[390px]:block">GetChurnShield</span>
+        </Link>
         <div className="hidden md:block" />
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-1.5 sm:gap-3">
         <div ref={notificationRef} className="relative">
           <button
             type="button"
             onClick={() => setOpenNotifications((value) => !value)}
-            className="relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="relative flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
             aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
           >
             <Bell className="h-[18px] w-[18px]" />
@@ -170,7 +145,7 @@ export function Header() {
           </button>
 
           {openNotifications && (
-            <div className="absolute right-0 top-11 z-[120] w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] top-[68px] z-[170] flex w-auto flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-auto sm:right-0 sm:top-12 sm:max-h-[min(36rem,calc(100vh-6rem))] sm:w-96">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">
@@ -192,7 +167,7 @@ export function Header() {
                   Mark all read
                 </button>
               </div>
-              <div className="max-h-[28rem] overflow-y-auto">
+              <div className="min-h-0 flex-1 overflow-y-auto sm:max-h-[28rem]">
                 {notifications.length ? (
                   notifications.map((notification) => (
                     <Link
@@ -232,10 +207,10 @@ export function Header() {
           )}
         </div>
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-full gradient-primary flex items-center justify-center text-white font-semibold text-sm shadow-sm">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-700 text-sm font-bold text-white shadow-sm">
             {user?.company_name?.charAt(0)?.toUpperCase() || "U"}
           </div>
-          <div className="hidden sm:block">
+          <div className="hidden lg:block">
             <p className="text-sm font-medium text-foreground leading-none">
               {user?.company_name}
             </p>
@@ -244,28 +219,16 @@ export function Header() {
             </p>
           </div>
         </div>
-        <div className="h-6 w-px bg-slate-200" />
+        <div className="hidden h-6 w-px bg-slate-200 sm:block" />
         <Button
           variant="ghost"
-          size="sm"
+          size="icon"
           onClick={logout}
-          className="text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
+          className="rounded-xl text-slate-500 transition-all hover:bg-red-50 hover:text-red-600"
+          aria-label="Sign out"
+          title="Sign out"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-            <polyline points="16 17 21 12 16 7" />
-            <line x1="21" x2="9" y1="12" y2="12" />
-          </svg>
+          <LogOut className="h-[18px] w-[18px]" />
         </Button>
       </div>
     </header>
