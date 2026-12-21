@@ -13,7 +13,11 @@ separate functional change is approved.
 
 ## Progress tracker
 
-Last updated: 11 December 2026
+Last updated: 21 December 2026
+
+“Implemented” below means the first responsive UI migration, not completion of every
+enhancement listed in the phase specification. Real-device checks and unimplemented
+workflow enhancements remain open until separately verified.
 
 | Workstream | Status | Notes |
 | --- | --- | --- |
@@ -25,13 +29,14 @@ Last updated: 11 December 2026
 | Chats | Implemented; visual QA pending | Mobile inbox/conversation split, preserved reading position, new-message cue, touch-safe controls, and responsive operations panel |
 | Contacts | Implemented; visual QA pending | Responsive contact cards, accessible navigation and AI controls, standard filtering and empty states |
 | Leads and Buyer Finder list | Implemented; visual QA pending | Dedicated mobile opportunity cards replace the compressed table; desktop table retained |
-| Content Automation | Implemented; visual QA pending | Responsive schedule, clearer safety controls, accessible platform/day selectors, and sticky mobile actions |
+| Content Automation | Implemented; visual QA pending | Responsive schedule, clearer safety controls, accessible platform/day selectors, and in-flow mobile actions |
 | Content Approval | Implemented; visual QA pending | Mobile-first post controls, consistent previews, full-width approval actions, and standard empty state |
-| Property Vault | Implemented; visual QA pending | Responsive listing cards, safer media actions, autosaved form retained, and sticky mobile save action |
+| Property Vault | Implemented; visual QA pending | Responsive listing cards, safer media actions, autosaved form retained, and in-flow mobile save action |
 | Media Library | Implemented; visual QA pending | Responsive upload flow, mobile-safe asset actions, extraction visibility, and standard loading/empty states |
 | Setup and Settings | Implemented; visual QA pending | Consistent page hierarchy, clearer setup progress, mobile controls, and simplified settings layout |
 | Team and Billing | Implemented; visual QA pending | Mobile-safe member administration, permission state, exact expiry visibility, plan selection, checkout, and transaction states |
-| Remaining customer screens | Not started | Contact/lead details and social settings follow next |
+| Contact and lead details | Build passed; user visual verification pending | Shared mobile conversation panel, stable reading position, 15-second visible-tab refresh, draft-preserving error feedback, customer context, automation history, and explicit AI action confirmations |
+| Social settings | Build passed; user visual verification pending | Connection health and expiry, owner-only controls, inline disconnect confirmation, expandable guide/diagnostics, and labelled advanced fields |
 | Admin, auth, marketing, and legal | Not started | Follow the phase order below |
 
 ### Validation log
@@ -40,6 +45,9 @@ Last updated: 11 December 2026
 - 11 December 2026: Dashboard, Chats, Contacts, and Leads/Buyer Finder completed TypeScript validation after their first responsive migration.
 - 11 December 2026: Content Automation, Content Approval, Property Vault, and Media Library completed their first responsive migration and TypeScript validation.
 - 11 December 2026: Setup, Settings, Team, and Billing completed their first responsive migration. Header clutter and narrow-screen Dashboard overflow were corrected; mobile action bars no longer cover form content.
+- 15 December 2026: Contact, lead/Buyer Finder detail, and social settings migrated to shared responsive layouts. Existing API endpoints, permissions, and outbound safety gates are unchanged. Local fixture-based UI regression coverage added in `frontend/tests/ui-detail-smoke.cjs`; see `docs/UI_DETAIL_QA.md` for safe execution.
+- 16 December 2026: Production Webpack build and its TypeScript validation passed, generating all 31 routes. Framework warnings remain for the middleware convention and an internal Edge-runtime import. Local browser assertions were not completed because development-server startup/compilation timed out.
+- 21 December 2026: User elected to perform visual verification personally and authorized deployment on passing code/build checks. No claim of completed six-width or real-device visual QA is made for this increment.
 
 ## Definition of done
 
@@ -122,7 +130,8 @@ Redesign the elements shared by every authenticated screen:
 - Make the notification centre a full-height mobile sheet and a properly layered desktop panel.
 - Provide a user/workspace menu for profile, subscription, settings, and sign out.
 - Add breadcrumbs only on deeper detail screens.
-- Use safe-area padding, sticky action regions, and a consistent mobile page gutter.
+- Use safe-area padding and a consistent mobile page gutter. Keep form actions in normal
+  page flow; the user explicitly rejected floating bars that obscure content.
 - Respect reduced-motion preferences and remove unnecessary page-wide entrance animations.
 
 Deliverable: all authenticated routes inherit the new shell without changing their inner content.
@@ -187,7 +196,7 @@ Deliverable: the daily sales workflow is complete and tested end to end on real 
 - Use recognisable Facebook and Instagram previews with platform labels.
 - Prioritise media, caption, approval state, scheduled time, and edit history.
 - Make approve, edit, reject, regenerate, publish, and delete actions consistent.
-- On mobile, use one full-width draft per screen section with a sticky approval bar.
+- On mobile, use full-width draft cards with in-flow approval controls that never obscure content.
 - Keep comments and replies visually attached to the relevant post.
 
 Deliverable: users can understand, review, and control automated growth work without training.
