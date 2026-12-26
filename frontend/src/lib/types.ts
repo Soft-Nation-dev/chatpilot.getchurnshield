@@ -116,6 +116,13 @@ export interface BuyerFinderSettings {
   daily_outreach_limit: number
   global_enabled: boolean
   public_fallback_enabled: boolean
+  public_discovery?: {
+    mode: 'alongside'
+    enabled: boolean
+    credential_configured: boolean
+    free_only: boolean
+    scheduled: boolean
+  }
   operating_mode: 'off' | 'shadow' | 'live'
   last_discovery_at: string | null
   last_scan_at: string | null

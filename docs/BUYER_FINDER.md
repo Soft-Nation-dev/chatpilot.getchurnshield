@@ -3,8 +3,9 @@
 Buyer Finder reads high-intent property enquiries from each company's connected
 Facebook Pages and Instagram professional accounts, classifies them, and keeps
 those opportunities exclusive to the company that owns the social account.
-Public discovery is used only as a fallback for companies without a healthy
-connected Meta source.
+Public discovery runs alongside connected Meta sources. Connected-source
+opportunities remain exclusive to their owning company; public opportunities
+are allocated to one eligible company for review only.
 It reuses the existing Leads, Contacts, WhatsApp, AI routing, PostgreSQL, Redis,
 and BullMQ infrastructure.
 
@@ -15,7 +16,12 @@ Buyer Finder has separate controls for connected accounts and paid fallback:
 1. `BUYER_FINDER_ENABLED=true` permits Buyer Finder jobs and connected Meta
    account reads globally.
 2. Each company must enable Buyer Finder in its dashboard settings.
-3. `SCRAPING_ENABLED=true` plus `APIFY_TOKEN` permit paid public fallback.
+3. `BUYER_FINDER_PUBLIC_ENABLED=true` plus `APIFY_TOKEN` permit credit-limited
+   public discovery. Keep the separate legacy `SCRAPING_ENABLED=false` to prevent
+   older sourcing jobs consuming credits outside Buyer Finder's limits.
+4. Public discovery is manual-only by default. `Scan now` discovers sources when
+   due and then scans their posts/comments. Set `BUYER_FINDER_APIFY_SCHEDULED=true`
+   only when scheduled credit consumption has been approved.
 
 The public fallback cannot call an Apify Actor unless all three relevant controls
 are present. New company settings default to disabled and shadow mode.
@@ -59,6 +65,78 @@ Buyer Finder uses the dedicated `buyer-finder` workload. Its provider order is:
 Gemini is deliberately excluded so its quota remains available for live chat.
 Deterministic intent rules remain available if both providers are unavailable.
 
+## Free-credit public pilot (December 2026)
+
+The backend token check on December 21 found `APIFY_TOKEN` missing or empty.
+Do not run an Actor just to test configuration. Unit tests use mocks and spend
+no credits. A real source-quality check is intentionally left to the operator.
+
+Apify advertises $5 usage per monthly cycle on Free, without pay-as-you-go:
+https://apify.com/pricing. This is shared account usage, not $5 per customer.
+
+Conservative defaults reserve $0.10 per Actor request, at most $0.50 per UTC
+day and $4 per actual Apify billing cycle, leaving room for storage/read costs.
+Reservations are deliberately not refunded after failures or cheaper runs.
+The runner also checks current account-wide usage, including other apps.
+These are application request allowances, not a guarantee of exact provider
+charges: Actor pricing models, storage and dataset reads differ. The verified
+Free plan is the final no-pay-as-you-go boundary. Paid accounts fail closed
+unless `BUYER_FINDER_APIFY_ALLOW_PAID=true` is explicitly configured.
+
+Deployment/setup:
+
+1. Apply migration `20261221120000_buyer_finder_apify_requests` through the normal
+   backend release. Do not reset existing Buyer Finder tables.
+2. Create/use an Apify **Free** account. Copy the token from its API integration
+   settings into `APIFY_TOKEN` in the VPS environment, never the frontend or Git.
+3. Keep `COLD_OUTREACH_ENABLED=false`, `BUYER_FINDER_APIFY_ALLOW_PAID=false` and
+   `BUYER_FINDER_APIFY_SCHEDULED=false`. Enable `BUYER_FINDER_ENABLED` and
+   `BUYER_FINDER_PUBLIC_ENABLED` only after the token is installed. Leave the
+   unrelated legacy `SCRAPING_ENABLED=false`.
+4. For a small pilot use one state, `BUYER_FINDER_MAX_ACCOUNTS_PER_STATE=2`,
+   `BUYER_FINDER_BACKFILL_POST_LIMIT=5`, `BUYER_FINDER_INCREMENTAL_POST_LIMIT=5`,
+   and `BUYER_FINDER_MAX_COMMENTS_PER_POST=10`. Post limits also affect connected
+   scans; leave existing higher values if preserving their coverage matters.
+5. Reload the deployment environment/restart the API through the deployment
+   workflow. Verify the dashboard shows the manual public pilot, then the owner
+   can click **Scan now**. Manual scan requests coalesce within five minutes.
+
+With such a small allowance, an entire state/account set may take more than one
+day. Reaching a limit is not proof there are no buyers. Increase allowances only
+after reviewing run quality and actual usage. Discovery refreshes weekly.
+
+Billing later needs no rewrite: approve a paid Apify plan, set
+`BUYER_FINDER_APIFY_ALLOW_PAID=true`, and set explicit monthly/daily/per-run
+budgets. Scheduling and outreach are separate controls; do not enable either
+implicitly when changing billing.
+
+### Durable requests and recovery
+
+`buyer_finder_apify_requests` stores request identity, Actor, remote run/dataset
+IDs, status, item cap and budget reservation; no token is stored there.
+BullMQ retries reuse a saved run and dataset. Failed, aborted, still-running,
+timed-out runs and dataset error rows are not accepted as successful empty
+scans. Read results in bounded pages. Failed account scans retain checkpoints;
+already saved comments still enter qualification.
+
+An ambiguous start (provider accepted it but response/database write failed)
+stays `starting` with no remote ID. Do not delete that reservation or blindly
+rerun it. Reconcile the Actor/timestamp in the Apify console, attach the known
+run/dataset ID under operator control, then retry the original job. If the run
+cannot be identified, retain the reservation and review before a fresh scan.
+No automatic system can guarantee exactly-once start across that network gap.
+
+Only the four reviewed Apify-maintained Actors are allowed. Inputs target public
+Facebook pages/posts and public Instagram accounts/posts; private accounts,
+groups, login URLs and off-platform URLs are excluded. Do not supply cookies or
+credentials to bypass access restrictions. Review platform terms and data
+retention obligations before expanding collection. Public enquiries are not
+consent to automated WhatsApp outreach.
+
+Source checks: Actor input contracts are documented at
+https://apify.com/apify/facebook-search-scraper/input-schema and
+https://apify.com/apify/facebook-comments-scraper/input-schema.
+
 ## Lagos shadow pilot
 
 1. Deploy the migration and application with global flags set to `false`.
@@ -67,7 +145,7 @@ Deterministic intent rules remain available if both providers are unavailable.
 4. Confirm the client's Facebook/Instagram accounts show as healthy sources.
 5. Set `BUYER_FINDER_ENABLED=true` to scan connected accounts.
 6. Only if public fallback is wanted, add `APIFY_TOKEN`, verify the Actor IDs,
-   and set `SCRAPING_ENABLED=true`.
+   and set `BUYER_FINDER_PUBLIC_ENABLED=true` (not the legacy scraping switch).
 7. Review the first 100 candidates for accuracy, duplicates, source quality, and
    cost before disabling Shadow review.
 
@@ -91,6 +169,7 @@ Recommended pilot limits:
 ```env
 SCRAPING_ENABLED=false
 BUYER_FINDER_ENABLED=false
+BUYER_FINDER_PUBLIC_ENABLED=false
 APIFY_TOKEN=
 APIFY_FB_COMMENTS_ACTOR=apify/facebook-comments-scraper
 BUYER_FINDER_MAX_ACCOUNTS_PER_STATE=15

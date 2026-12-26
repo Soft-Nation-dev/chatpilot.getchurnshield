@@ -5,8 +5,50 @@ describe('BuyerFinderIngestionService adaptive scanning', () => {
     {} as any,
     {} as any,
     {} as any,
+    {} as any,
   )
   const now = new Date('2026-11-29T08:00:00.000Z')
+
+  it('keeps identical ID-less comments on different posts separate', () => {
+    const raw = { text: 'Is this available?', ownerUsername: 'buyer' }
+    const first = (service as any).normalizeComment(raw, 'instagram', 'post-1')
+    const second = (service as any).normalizeComment(raw, 'instagram', 'post-2')
+    expect(first.externalId).not.toBe(second.externalId)
+    expect(first.externalId).toBe(
+      (service as any).normalizeComment(raw, 'instagram', 'post-1').externalId,
+    )
+    expect(first.authorProfileUrl).toBe('https://www.instagram.com/buyer/')
+  })
+
+  it('understands Facebook profile-shaped authors and numeric comment counts', () => {
+    const comment = (service as any).normalizeComment(
+      {
+        id: '123',
+        text: 'I want to buy',
+        profile: { id: '456', name: 'Buyer' },
+      },
+      'facebook',
+      'post-1',
+    )
+    expect(comment.authorName).toBe('Buyer')
+    expect(comment.authorExternalId).toBe('456')
+    const post = (service as any).normalizePost(
+      { id: 'post-1', url: 'https://facebook.com/page/posts/123', comments: 9 },
+      'facebook',
+      now,
+    )
+    expect(post.commentCount).toBe(9)
+  })
+
+  it('does not mistake an image CDN URL for a source post', () => {
+    expect(
+      (service as any).normalizePost(
+        { id: '123', displayUrl: 'https://cdn.example/photo.jpg' },
+        'instagram',
+        now,
+      ),
+    ).toBeNull()
+  })
 
   it('uses a 90-day, 100-post plan until an account is backfilled', () => {
     const plan = (service as any).postFetchPlan(

@@ -1,0 +1,242 @@
+import { createHash } from 'crypto'
+import { Injectable } from '@nestjs/common'
+import { ApifyClient } from 'apify-client'
+import { PrismaService } from '../../prisma/prisma.service'
+import { buyerFinderPublicDiscoveryEnabled } from '../buyer-finder.constants'
+
+export function apifyBudgetCents(key: string, fallback = 0): number {
+  const value = Number(process.env[key] ?? fallback)
+  return Number.isFinite(value) && value > 0 ? Math.ceil(value * 100) : 0
+}
+
+export function publicSourceUrl(
+  value: unknown,
+  platform: string,
+): string | null {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    const domain =
+      platform === 'facebook'
+        ? 'facebook.com'
+        : platform === 'instagram'
+          ? 'instagram.com'
+          : ''
+    if (
+      !domain ||
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.port ||
+      !(url.hostname === domain || url.hostname.endsWith(`.${domain}`))
+    )
+      return null
+    // Public page/post collection only. Do not send private group or login routes.
+    if (
+      /^\/(groups|login|checkpoint|messages|direct)(\/|$)/i.test(url.pathname)
+    )
+      return null
+    url.hash = ''
+    return url.toString()
+  } catch {
+    return null
+  }
+}
+
+@Injectable()
+export class BuyerFinderApifyService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async run<T = Record<string, unknown>>(
+    scope: string,
+    actorId: string,
+    input: Record<string, unknown>,
+    itemLimit: number,
+  ): Promise<T[]> {
+    if (!buyerFinderPublicDiscoveryEnabled())
+      throw new Error('Public discovery is disabled')
+    const daily = apifyBudgetCents('BUYER_FINDER_APIFY_DAILY_BUDGET_USD', 0.5)
+    const perRun = apifyBudgetCents('BUYER_FINDER_APIFY_RUN_BUDGET_USD', 0.1)
+    const monthly = apifyBudgetCents('BUYER_FINDER_APIFY_MONTHLY_BUDGET_USD', 4)
+    if (!daily || !perRun || !monthly || perRun > daily || daily > monthly)
+      throw new Error(
+        'Configure valid Apify daily and per-run budgets before enabling public discovery',
+      )
+    if (
+      !scope ||
+      !Number.isInteger(itemLimit) ||
+      itemLimit < 1 ||
+      itemLimit > 500
+    )
+      throw new Error('Invalid bounded Apify request')
+    const allowed = new Set([
+      'apify/facebook-search-scraper',
+      'apify/facebook-posts-scraper',
+      'apify/facebook-comments-scraper',
+      'apify/instagram-scraper',
+    ])
+    if (!allowed.has(actorId))
+      throw new Error('Apify Actor has not been approved for Buyer Finder')
+
+    // No automatic HTTP retries on a paid start: an ambiguous response can have
+    // created a run. The durable reservation then requires operator reconciliation.
+    const client = new ApifyClient({
+      token: process.env.APIFY_TOKEN,
+      maxRetries: 0,
+      timeoutSecs: 75,
+    })
+    const requestKey = createHash('sha256')
+      .update(`${scope}|${actorId}`)
+      .digest('hex')
+    const day = new Date(
+      `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
+    )
+    // Read-only account checks; free-only mode never upgrades a plan or raises
+    // provider billing limits. Use the actual Apify cycle, not calendar months.
+    const [user, limits] = await Promise.all([
+      client.user().get(),
+      client.user().limits(),
+    ]).catch(() => {
+      throw new Error(
+        'Apify account limits unavailable; public discovery paused',
+      )
+    })
+    const freeOnly = process.env.BUYER_FINDER_APIFY_ALLOW_PAID !== 'true'
+    const credits = user?.plan?.monthlyUsageCreditsUsd
+    if (
+      freeOnly &&
+      (!user?.plan ||
+        user.isPaying ||
+        user.plan.monthlyBasePriceUsd !== 0 ||
+        !credits ||
+        monthly > credits * 100)
+    ) {
+      throw new Error(
+        'Apify free-only mode requires a verified Free plan and a budget within its included credits',
+      )
+    }
+    const cycleStart = new Date(limits?.monthlyUsageCycle?.startAt || '')
+    const cycleEnd = new Date(limits?.monthlyUsageCycle?.endAt || '')
+    const providerUsed = limits?.current?.monthlyUsageUsd
+    const providerCap = limits?.limits?.maxMonthlyUsageUsd
+    if (
+      !Number.isFinite(cycleStart.getTime()) ||
+      !Number.isFinite(cycleEnd.getTime()) ||
+      cycleStart > new Date() ||
+      cycleEnd <= new Date() ||
+      typeof providerUsed !== 'number' ||
+      typeof providerCap !== 'number' ||
+      !Number.isFinite(providerUsed) ||
+      !Number.isFinite(providerCap)
+    ) {
+      throw new Error(
+        'Apify billing cycle or usage is unavailable; public discovery paused',
+      )
+    }
+    const reservation = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(7351021)) AS acquired`
+      const existing = await tx.buyer_finder_apify_requests.findUnique({
+        where: { request_key: requestKey },
+      })
+      if (existing) return { row: existing, fresh: false }
+      if (providerUsed * 100 + perRun > Math.min(monthly, providerCap * 100))
+        throw new Error('Apify monthly credit allowance reached')
+      const cycleTotal = await tx.buyer_finder_apify_requests.aggregate({
+        where: { created_at: { gte: cycleStart, lt: cycleEnd } },
+        _sum: { reserved_usd_cents: true },
+      })
+      if ((cycleTotal._sum.reserved_usd_cents || 0) + perRun > monthly)
+        throw new Error('Apify monthly reservation allowance reached')
+      const total = await tx.buyer_finder_apify_requests.aggregate({
+        where: { budget_day: day },
+        _sum: { reserved_usd_cents: true },
+      })
+      if ((total._sum.reserved_usd_cents || 0) + perRun > daily)
+        throw new Error(
+          'Apify daily budget reached; try a new scan after the UTC day resets',
+        )
+      const row = await tx.buyer_finder_apify_requests.create({
+        data: {
+          request_key: requestKey,
+          actor_id: actorId,
+          status: 'starting',
+          reserved_usd_cents: perRun,
+          item_limit: itemLimit,
+          budget_day: day,
+        },
+      })
+      return { row, fresh: true }
+    })
+    let row = reservation.row
+    if (reservation.fresh) {
+      try {
+        const run = await client.actor(actorId).start(input, {
+          timeout: 600,
+          maxItems: itemLimit,
+          maxTotalChargeUsd: perRun / 100,
+          restartOnError: false,
+        })
+        row = await this.prisma.buyer_finder_apify_requests.update({
+          where: { id: row.id },
+          data: {
+            remote_run_id: run.id,
+            dataset_id: run.defaultDatasetId,
+            status: 'running',
+          },
+        })
+      } catch {
+        // Never include provider errors: they may contain tokens or scraped data.
+        throw new Error(
+          `Apify request ${row.id} start is uncertain; reconcile in the Apify console before retrying`,
+        )
+      }
+    }
+    if (!row.remote_run_id)
+      throw new Error(
+        `Apify request ${row.id} requires operator reconciliation; no duplicate paid run was started`,
+      )
+    const run = await client
+      .run(row.remote_run_id)
+      .waitForFinish({ waitSecs: 60 })
+      .catch(() => {
+        throw new Error(
+          `Apify request ${row.id} status unavailable; retry will resume the same run`,
+        )
+      })
+    await this.prisma.buyer_finder_apify_requests.update({
+      where: { id: row.id },
+      data: {
+        status: run.status.toLowerCase(),
+        dataset_id: run.defaultDatasetId,
+      },
+    })
+    if (run.status !== 'SUCCEEDED')
+      throw new Error(
+        `Apify request ${row.id} is ${run.status}; no results accepted`,
+      )
+    const items: T[] = []
+    // Paginate explicitly and bound retained data independently of Actor limits.
+    while (items.length < row.item_limit) {
+      const page = await client
+        .dataset(run.defaultDatasetId)
+        .listItems({
+          offset: items.length,
+          limit: Math.min(100, row.item_limit - items.length),
+        })
+        .catch(() => {
+          throw new Error(
+            `Apify request ${row.id} results unavailable; retry will reuse its dataset`,
+          )
+        })
+      for (const item of page.items) {
+        if (item.error || item.errorDescription)
+          throw new Error(
+            `Apify request ${row.id} returned a source error; scan checkpoint was not advanced`,
+          )
+        items.push(item as T)
+      }
+      if (!page.items.length || items.length >= page.total) break
+    }
+    return items.slice(0, row.item_limit)
+  }
+}

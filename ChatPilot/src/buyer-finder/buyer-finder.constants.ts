@@ -54,6 +54,12 @@ export const buyerFinderGloballyEnabled = () =>
 export const buyerFinderPublicDiscoveryEnabled = () =>
   buyerFinderGloballyEnabled() &&
   ['1', 'true'].includes(
-    String(process.env.SCRAPING_ENABLED || 'false').toLowerCase(),
+    String(process.env.BUYER_FINDER_PUBLIC_ENABLED || 'false').toLowerCase(),
   ) &&
-  Boolean(process.env.APIFY_TOKEN)
+  Boolean(process.env.APIFY_TOKEN?.trim())
+
+// Free-credit pilot is manual-only unless the operator explicitly enables schedules.
+export const buyerFinderPublicRunEnabled = (jobKey: string) =>
+  buyerFinderPublicDiscoveryEnabled() &&
+  (jobKey.startsWith('buyer-finder-manual-') ||
+    process.env.BUYER_FINDER_APIFY_SCHEDULED === 'true')

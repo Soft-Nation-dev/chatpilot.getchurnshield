@@ -538,6 +538,24 @@ model buyer_finder_runs {
   @@index([job_id, attempt])
 }
 
+// Paid public-source requests are durable so BullMQ retries reuse the same run.
+model buyer_finder_apify_requests {
+  id                 Int      @id @default(autoincrement())
+  request_key        String   @unique @db.VarChar(64)
+  actor_id           String   @db.VarChar(180)
+  status             String   @db.VarChar(24)
+  remote_run_id      String?  @db.VarChar(80)
+  dataset_id         String?  @db.VarChar(80)
+  reserved_usd_cents Int
+  item_limit         Int
+  budget_day         DateTime @db.Date
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @updatedAt @db.Timestamptz(6)
+
+  @@index([budget_day])
+  @@index([status, created_at])
+}
+
 model lead_requests {
   id         Int       @id @default(autoincrement())
   company_id Int

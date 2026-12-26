@@ -38,13 +38,6 @@ export class BuyerFinderAllocationService {
             ...(sourceCompanyId ? { company_id: sourceCompanyId } : {}),
             company: {
               account_status: 'active',
-              ...(!sourceCompanyId
-                ? {
-                    buyer_finder_accounts: {
-                      none: { source: 'connected_social', status: 'active' },
-                    },
-                  }
-                : {}),
             },
           },
           include: {
@@ -86,8 +79,9 @@ export class BuyerFinderAllocationService {
           status: string
         }> = []
         for (const setting of ordered.slice(0, maximumRecipients)) {
-          const status = setting.shadow_mode ? 'shadow' : 'allocated'
-          const leadId = setting.shadow_mode
+          const shadowMode = !sourceCompanyId || setting.shadow_mode
+          const status = shadowMode ? 'shadow' : 'allocated'
+          const leadId = shadowMode
             ? null
             : await this.materializeLead(tx, setting.company_id, candidate)
           const allocation = await tx.buyer_finder_allocations.create({

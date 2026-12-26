@@ -15,6 +15,7 @@ import { BuyerFinderConnectedSourceService } from './services/buyer-finder-conne
 import { BuyerFinderIngestionService } from './services/buyer-finder-ingestion.service'
 import { BuyerFinderSchedulerService } from './services/buyer-finder-scheduler.service'
 import { BuyerFinderService } from './services/buyer-finder.service'
+import { BuyerFinderApifyService } from './services/buyer-finder-apify.service'
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { BuyerFinderService } from './services/buyer-finder.service'
   ],
   controllers: [BuyerFinderController],
   providers: [
+    BuyerFinderApifyService,
     BuyerFinderService,
     BuyerFinderAllocationService,
     BuyerFinderClassifierService,

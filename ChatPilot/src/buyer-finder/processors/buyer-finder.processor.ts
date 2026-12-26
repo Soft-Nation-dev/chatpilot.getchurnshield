@@ -50,10 +50,16 @@ export class BuyerFinderProcessor extends WorkerHost {
 
   private async execute(job: Job): Promise<any> {
     if (job.name === BuyerFinderJobKind.DISCOVER) {
-      return this.ingestion.discover()
+      return this.ingestion.discover(String(job.id))
     }
     if (job.name === BuyerFinderJobKind.SCAN) {
-      const result = await this.ingestion.scan()
+      let discoveryFailed = false
+      try {
+        await this.ingestion.discover(String(job.id))
+      } catch {
+        discoveryFailed = true
+      }
+      const result = await this.ingestion.scan(String(job.id))
       for (const commentId of result.commentIds) {
         await this.queue.add(
           BuyerFinderJobKind.QUALIFY,
@@ -66,6 +72,10 @@ export class BuyerFinderProcessor extends WorkerHost {
           },
         )
       }
+      if (result.failedAccounts || discoveryFailed)
+        throw new Error(
+          `Buyer Finder scan incomplete; discovery failed: ${discoveryFailed}; incomplete sources: ${result.failedAccounts || 0}. Saved comments queued; checkpoints retained for retry.`,
+        )
       return { ...result, queued: result.commentIds.length }
     }
     if (job.name === BuyerFinderJobKind.QUALIFY) {

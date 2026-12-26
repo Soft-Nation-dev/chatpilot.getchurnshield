@@ -40,6 +40,13 @@ export class BuyerFinderService {
       ...settings,
       global_enabled: buyerFinderGloballyEnabled(),
       public_fallback_enabled: buyerFinderPublicDiscoveryEnabled(),
+      public_discovery: {
+        mode: 'alongside',
+        enabled: buyerFinderPublicDiscoveryEnabled(),
+        credential_configured: Boolean(process.env.APIFY_TOKEN?.trim()),
+        free_only: process.env.BUYER_FINDER_APIFY_ALLOW_PAID !== 'true',
+        scheduled: process.env.BUYER_FINDER_APIFY_SCHEDULED === 'true',
+      },
       sources,
       operating_mode: !settings.enabled
         ? 'off'
@@ -69,7 +76,7 @@ export class BuyerFinderService {
     // Never spread an untrusted request body into a tenant-scoped Prisma write.
     const safeInput = {
       enabled: input.enabled,
-      shadow_mode: input.enabled === true ? true : input.shadow_mode,
+      shadow_mode: true,
       exclusivity_limit: input.exclusivity_limit,
       min_intent_score: input.min_intent_score,
       daily_outreach_limit: input.daily_outreach_limit,
@@ -195,7 +202,7 @@ export class BuyerFinderService {
       BuyerFinderJobKind.SCAN,
       { requestedByCompanyId: companyId },
       {
-        jobId: `buyer-finder-manual-${companyId}-${Date.now()}`,
+        jobId: `buyer-finder-manual-${Math.floor(Date.now() / 300_000)}`,
         attempts: 3,
         backoff: { type: 'exponential', delay: 30_000 },
         removeOnComplete: 100,

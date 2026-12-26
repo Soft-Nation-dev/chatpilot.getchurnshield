@@ -265,7 +265,7 @@ export function BuyerFinderDiscoveryPanel() {
                 {settings.sources.healthy_count > 0
                   ? `${settings.sources.healthy_count} connected account${settings.sources.healthy_count === 1 ? '' : 's'} ready. Buyers found there stay exclusive to your company.`
                   : settings.public_fallback_enabled
-                    ? 'No healthy connected account. Buyer Finder will use the public discovery fallback.'
+                    ? 'Public discovery is available alongside connected-account scans.'
                     : 'Connect Facebook or Instagram to scan your own posts and comments.'}
               </p>
             </div>
@@ -287,6 +287,22 @@ export function BuyerFinderDiscoveryPanel() {
             </div>
           </div>
         </div>
+
+        {settings.public_discovery && (
+          <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
+            <p className="font-medium text-slate-800">Public discovery · Apify</p>
+            <p className="mt-1">
+              {!settings.public_discovery.credential_configured
+                ? 'Setup pending: an administrator needs to configure the Apify token. Connected-account scans can still run.'
+                : !settings.public_discovery.enabled
+                  ? 'Public discovery is paused by the administrator. Connected-account scans are separate.'
+                  : settings.public_discovery.scheduled
+                    ? 'Public posts are scanned alongside your connected accounts, within the shared credit allowance.'
+                    : 'Manual pilot: Scan now also checks public posts. Scheduled public scraping is off to conserve credits.'}
+            </p>
+            <p className="mt-1">{settings.public_discovery.free_only ? 'Free-credit limits apply. ' : 'Configured spending limits apply. '}Find and review only—no automatic outreach.</p>
+          </div>
+        )}
 
         <div className="mt-3 grid gap-2 rounded-xl border border-slate-100 p-3 text-xs text-slate-500 sm:grid-cols-[1fr_auto]">
           <div className="space-y-1.5">
