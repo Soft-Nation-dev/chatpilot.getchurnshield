@@ -185,3 +185,33 @@ BUYER_FINDER_MAX_COMMENTS_PER_POST=50
 
 Do not place the Apify token in GitHub source files or frontend environment
 variables. Store it only in the backend deployment secret store.
+
+## Manual scan feedback and clean-slate activation
+
+The Scan now action opens a confirmation explaining saved targeting, potential
+credit use and shadow-only behavior. The latest manual request is persisted on
+the company's settings; reloading resumes tracking. The status endpoint exposes
+only an allowlisted stage, retry attempt and that company's allocation count.
+It never returns shared run payloads, provider errors or another tenant's counts.
+Results are labelled as allocations during the scan window (including concurrent
+work), not as an exact attribution to that run or a count of all buyers found.
+
+Visible stages are queue, source discovery, post/comment scanning, qualification,
+automatic retry and completed/incomplete. Manual scans await qualification and
+allocation before reporting completion. Qualification IDs survive retries;
+scheduled scans keep their existing queued qualification behavior. No synthetic
+percentages or guaranteed completion times are shown. Status/results poll while
+active, pause in hidden tabs and stop on completion without replacing unsaved
+settings or outreach drafts. Duplicate clicks reuse the current active job;
+five-minute shared job IDs also coalesce requests across companies.
+
+Migration: `20261226120000_buyer_finder_scan_feedback` (two nullable columns).
+
+For a clean slate, inspect/remove only waiting manual public-scan jobs, preserving
+connected-source schedules, qualifications, opportunities and the spending ledger.
+Keep `SCRAPING_ENABLED=false` and `BUYER_FINDER_APIFY_SCHEDULED=false`. Set
+`BUYER_FINDER_APIFY_NOT_BEFORE_MS` to the next five-minute UTC bucket in epoch
+milliseconds before activation. Older manual jobs cannot spend Apify credits even
+if retried later; new manual scans are eligible from that bucket onward. A cleared
+job is shown as tracking unavailable, never falsely reported as a successful scan.
+Do not reset Apify budget reservations to make a fresh test appear cheaper.

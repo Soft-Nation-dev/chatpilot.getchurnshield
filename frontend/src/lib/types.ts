@@ -177,6 +177,15 @@ export interface BuyerFinderCandidate {
 }
 
 export interface BuyerFinderStatus {
+  scan: {
+    stage: 'queued' | 'starting' | 'discovering' | 'scanning' | 'qualifying' | 'retrying' | 'completed' | 'failed' | 'paused' | 'unavailable'
+    active: boolean
+    requested_at: string
+    finished_at: string | null
+    attempt: number
+    max_attempts: number
+    new_opportunities: number
+  } | null
   last_successful_scan: string | null
   queue: {
     waiting: number

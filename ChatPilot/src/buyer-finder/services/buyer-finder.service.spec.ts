@@ -40,7 +40,52 @@ describe('BuyerFinderService', () => {
       queue: null,
       sources: {},
       recent_runs: [],
+      scan: null,
     })
+  })
+
+  it.each([
+    ['active', 'scanning', true],
+    ['delayed', 'retrying', true],
+    ['completed', 'completed', false],
+    ['failed', 'failed', false],
+  ])('reports %s safely with tenant-scoped results', async (state, stage, active) => {
+    const requested = new Date('2026-12-26T12:00:00Z')
+    const count = jest.fn().mockResolvedValue(2)
+    const job = {
+      getState: jest.fn().mockResolvedValue(state),
+      progress: { stage: 'scanning', privateDetails: 'other-company' },
+      attemptsMade: 1,
+      opts: { attempts: 3 },
+      failedReason: 'private-provider-token',
+      finishedOn: state === 'completed' ? requested.getTime() + 60000 : undefined,
+    }
+    const service = new BuyerFinderService(
+      { buyer_finder_allocations: { count } } as any,
+      {} as any,
+      { getJob: jest.fn().mockResolvedValue(job) } as any,
+    )
+    jest.spyOn(service, 'getSettings').mockResolvedValue({
+      manual_scan_job_id: 'shared-scan', manual_scan_requested_at: requested,
+      last_scan_at: null, sources: {},
+    } as any)
+    const result = await service.status(7)
+    expect(result.scan).toMatchObject({ stage, active, new_opportunities: 2 })
+    expect(count).toHaveBeenCalledWith({ where: { company_id: 7, allocated_at: {
+      gte: requested, ...(job.finishedOn ? { lte: new Date(job.finishedOn) } : {}),
+    } } })
+    expect(JSON.stringify(result)).not.toMatch(/private-provider-token|other-company/)
+  })
+
+  it('reports cleared jobs without pretending the scan completed', async () => {
+    const service = new BuyerFinderService(
+      { buyer_finder_allocations: { count: jest.fn().mockResolvedValue(0) } } as any,
+      {} as any, { getJob: jest.fn().mockResolvedValue(null) } as any,
+    )
+    jest.spyOn(service, 'getSettings').mockResolvedValue({
+      manual_scan_job_id: 'removed', manual_scan_requested_at: new Date(), sources: {},
+    } as any)
+    expect((await service.status(7)).scan).toMatchObject({ stage: 'unavailable', active: false })
   })
 
   it('persists discovery immediately while enforcing shadow review', async () => {

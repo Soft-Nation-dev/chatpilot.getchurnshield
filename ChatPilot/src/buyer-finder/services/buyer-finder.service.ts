@@ -23,13 +23,13 @@ export class BuyerFinderService {
     @InjectQueue(BUYER_FINDER_QUEUE) private readonly queue: Queue,
   ) {}
 
-  async getSettings(companyId: number) {
+  async getSettings(companyId: number, syncSources = true) {
     const settings = await this.prisma.buyer_finder_settings.upsert({
       where: { company_id: companyId },
       create: { company_id: companyId },
       update: {},
     })
-    await this.connectedSource.sync([
+    if (syncSources) await this.connectedSource.sync([
       {
         company_id: companyId,
         target_states: settings.target_states,
@@ -177,7 +177,7 @@ export class BuyerFinderService {
   }
 
   async status(companyId: number) {
-    const settings = await this.getSettings(companyId)
+    const settings = await this.getSettings(companyId, false)
     // Runs and queue counts are system-wide, not tenant-scoped.
     // Do not disclose their summaries, errors or activity to tenant users.
     return {
@@ -185,6 +185,47 @@ export class BuyerFinderService {
       queue: null,
       sources: settings.sources,
       recent_runs: [],
+      scan: await this.scanFeedback(companyId, settings),
+    }
+  }
+
+  private async scanFeedback(companyId: number, settings: {
+    manual_scan_job_id?: string | null
+    manual_scan_requested_at?: Date | null
+  }) {
+    if (!settings.manual_scan_job_id || !settings.manual_scan_requested_at) return null
+    const job = await this.queue.getJob(settings.manual_scan_job_id)
+    const state = job ? await job.getState() : 'unknown'
+    const progress = job?.progress as { stage?: string } | undefined
+    const stages = ['discovering', 'scanning', 'qualifying']
+    const completed = state === 'completed'
+    const skipped = completed && job?.returnvalue?.skipped
+    const stage = skipped ? 'paused'
+      : completed ? 'completed'
+      : state === 'failed' ? 'failed'
+      : state === 'unknown' ? 'unavailable'
+      : state === 'delayed' ? 'retrying'
+      : state === 'active' ? (stages.includes(progress?.stage || '') ? progress!.stage! : 'starting')
+      : 'queued'
+    // Only allocations owned by this tenant are counted. Never expose shared
+    // source names, job payloads, provider errors or other companies' counters.
+    const opportunities = await this.prisma.buyer_finder_allocations.count({
+      where: {
+        company_id: companyId,
+        allocated_at: {
+          gte: settings.manual_scan_requested_at,
+          ...(job?.finishedOn ? { lte: new Date(job.finishedOn) } : {}),
+        },
+      },
+    })
+    return {
+      stage,
+      active: !['completed', 'failed', 'paused', 'unavailable'].includes(stage),
+      requested_at: settings.manual_scan_requested_at,
+      finished_at: job?.finishedOn ? new Date(job.finishedOn) : null,
+      attempt: job ? Math.min((job.attemptsMade || 0) + (state === 'active' ? 1 : 0), Number(job.opts.attempts) || 1) : 0,
+      max_attempts: Number(job?.opts.attempts) || 3,
+      new_opportunities: opportunities,
     }
   }
 
@@ -198,7 +239,13 @@ export class BuyerFinderService {
         'Enable Buyer Finder before requesting a scan',
       )
     }
-    const job = await this.queue.add(
+    if (settings.manual_scan_job_id) {
+      const existing = await this.queue.getJob(settings.manual_scan_job_id)
+      if (existing && !['completed', 'failed', 'unknown'].includes(await existing.getState())) {
+        return { queued: true, reused: true, scan: await this.scanFeedback(companyId, settings) }
+      }
+    }
+    const queuedJob = await this.queue.add(
       BuyerFinderJobKind.SCAN,
       { requestedByCompanyId: companyId },
       {
@@ -209,7 +256,19 @@ export class BuyerFinderService {
         removeOnFail: 100,
       },
     )
-    return { queued: true, job_id: String(job.id) }
+    const job = (await this.queue.getJob(String(queuedJob.id))) || queuedJob
+    // The shared five-minute job coalesces repeat clicks across tenants. Persist
+    // each tenant's association so refreshes can resume authorized tracking.
+    const updated = await this.prisma.buyer_finder_settings.update({
+      where: { company_id: companyId },
+      data: {
+        manual_scan_job_id: String(job.id),
+        manual_scan_requested_at: settings.manual_scan_job_id === String(job.id)
+          ? settings.manual_scan_requested_at
+          : new Date(job.timestamp),
+      },
+    })
+    return { queued: true, scan: await this.scanFeedback(companyId, updated) }
   }
 
   async recordAction(

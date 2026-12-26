@@ -59,7 +59,14 @@ export const buyerFinderPublicDiscoveryEnabled = () =>
   Boolean(process.env.APIFY_TOKEN?.trim())
 
 // Free-credit pilot is manual-only unless the operator explicitly enables schedules.
-export const buyerFinderPublicRunEnabled = (jobKey: string) =>
-  buyerFinderPublicDiscoveryEnabled() &&
-  (jobKey.startsWith('buyer-finder-manual-') ||
-    process.env.BUYER_FINDER_APIFY_SCHEDULED === 'true')
+export const buyerFinderPublicRunEnabled = (jobKey: string) => {
+  if (!buyerFinderPublicDiscoveryEnabled()) return false
+  if (jobKey.startsWith('buyer-finder-manual-')) {
+    // Operator clean-slate cutoff: old queued/retrying jobs may still scan
+    // connected accounts, but must never spend newly configured Apify credits.
+    const cutoff = Number(process.env.BUYER_FINDER_APIFY_NOT_BEFORE_MS || 0)
+    const bucket = Number(jobKey.slice('buyer-finder-manual-'.length))
+    return Number.isFinite(cutoff) && Number.isFinite(bucket) && bucket * 300_000 >= cutoff
+  }
+  return process.env.BUYER_FINDER_APIFY_SCHEDULED === 'true'
+}

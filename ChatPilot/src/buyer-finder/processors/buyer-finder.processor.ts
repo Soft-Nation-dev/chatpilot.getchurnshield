@@ -53,14 +53,34 @@ export class BuyerFinderProcessor extends WorkerHost {
       return this.ingestion.discover(String(job.id))
     }
     if (job.name === BuyerFinderJobKind.SCAN) {
+      const manual = String(job.id).startsWith('buyer-finder-manual-')
+      await job.updateProgress({ stage: 'discovering' })
       let discoveryFailed = false
       try {
         await this.ingestion.discover(String(job.id))
       } catch {
         discoveryFailed = true
       }
+      await job.updateProgress({ stage: 'scanning' })
       const result = await this.ingestion.scan(String(job.id))
-      for (const commentId of result.commentIds) {
+      await job.updateProgress({ stage: 'qualifying' })
+      let qualificationFailed = false
+      const commentIds: number[] = [...new Set<number>([
+        ...(manual && Array.isArray(job.data?.commentIds) ? job.data.commentIds : []),
+        ...result.commentIds,
+      ])]
+      if (manual) await job.updateData({ ...job.data, commentIds })
+      for (const commentId of commentIds) {
+        // Manual completion includes qualification/allocation, not just scraping.
+        // Classification is idempotent and pending comments survive retries.
+        if (manual) {
+          try {
+            await this.classifier.classify(commentId)
+          } catch {
+            qualificationFailed = true
+          }
+          continue
+        }
         await this.queue.add(
           BuyerFinderJobKind.QUALIFY,
           { commentId },
@@ -72,9 +92,9 @@ export class BuyerFinderProcessor extends WorkerHost {
           },
         )
       }
-      if (result.failedAccounts || discoveryFailed)
+      if (result.failedAccounts || discoveryFailed || qualificationFailed)
         throw new Error(
-          `Buyer Finder scan incomplete; discovery failed: ${discoveryFailed}; incomplete sources: ${result.failedAccounts || 0}. Saved comments queued; checkpoints retained for retry.`,
+          `Buyer Finder scan incomplete; discovery failed: ${discoveryFailed}; incomplete sources: ${result.failedAccounts || 0}; qualification failed: ${qualificationFailed}. Saved work retained for retry.`,
         )
       return { ...result, queued: result.commentIds.length }
     }
