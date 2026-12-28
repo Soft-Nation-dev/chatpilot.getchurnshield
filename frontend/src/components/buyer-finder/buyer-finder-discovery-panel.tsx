@@ -331,32 +331,23 @@ export function BuyerFinderDiscoveryPanel() {
           </div>
         </div>
 
-        {settings.public_discovery && (
-          <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
-            <p className="font-medium text-slate-800">Public discovery · Apify</p>
-            <p className="mt-1">
-              {!settings.public_discovery.credential_configured
-                ? 'Setup pending: an administrator needs to configure the Apify token. Connected-account scans can still run.'
-                : !settings.public_discovery.enabled
-                  ? 'Public discovery is paused by the administrator. Connected-account scans are separate.'
-                  : settings.public_discovery.scheduled
-                    ? 'Public posts are scanned alongside your connected accounts, within the shared credit allowance.'
-                    : 'Manual pilot: Scan now also checks public posts. Scheduled public scraping is off to conserve credits.'}
-            </p>
-            <p className="mt-1">{settings.public_discovery.free_only ? 'Free-credit limits apply. ' : 'Configured spending limits apply. '}Find and review only—no automatic outreach.</p>
-            <p className="mt-1">Shared city pool: public collection is reused across companies each UTC day. Only posts from the last 48 hours qualify; successfully collected posts are not re-scraped for comments. City searches discover public group links automatically—coverage varies by available results.</p>
-          </div>
-        )}
-
         <div className="mt-3 grid gap-2 rounded-xl border border-slate-100 p-3 text-xs text-slate-500 sm:grid-cols-[1fr_auto]">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
               <Clock className="h-3.5 w-3.5" />
               <span>Last successful scan: {formatTime(status?.last_successful_scan)}</span>
             </div>
-            <div className="text-[11px] text-slate-400">
-              Public discovery: last 48 hours, shared daily collection and rotating sources. Connected accounts keep their separate history scan.
-            </div>
+            {settings.public_discovery && (
+              <p>
+                {!settings.public_discovery.credential_configured
+                  ? 'Public discovery setup pending.'
+                  : !settings.public_discovery.enabled
+                    ? 'Public discovery is paused.'
+                    : settings.public_discovery.scheduled
+                      ? 'Public discovery is enabled.'
+                      : 'Manual pilot: Scan now also checks public posts. Scheduled public scraping is off to conserve credits.'}
+              </p>
+            )}
             {sourceFailure && (
               <div className="flex items-start gap-2 text-amber-700">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -375,7 +366,6 @@ export function BuyerFinderDiscoveryPanel() {
         {confirmScan && (
           <div className="mt-3 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4" role="region" aria-label="Confirm scan">
             <p className="text-sm font-semibold text-slate-900">Start a discovery scan?</p>
-            <p className="text-sm text-slate-600">This uses your saved target states. Save any targeting changes first. Connected accounts will be checked; {settings.public_discovery?.enabled ? 'public discovery may use some of the shared Apify allowance.' : 'public discovery is not currently available.'} Results can take several minutes. Shadow review stays on—no messages are sent.</p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={scanNow} disabled={scanSubmitting || saving || scan?.active}>{scanSubmitting ? 'Queuing…' : 'Start scan'}</Button>
               <Button size="sm" variant="outline" onClick={() => setConfirmScan(false)} disabled={scanSubmitting}>Not now</Button>
