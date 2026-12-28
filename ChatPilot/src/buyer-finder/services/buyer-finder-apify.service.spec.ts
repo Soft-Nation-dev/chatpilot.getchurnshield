@@ -197,13 +197,20 @@ describe('public source URLs', () => {
     'https://facebook.com.evil.example/post',
     'http://facebook.com/post',
     'https://user:pass@facebook.com/post',
-    'https://facebook.com/groups/123',
+    'https://facebook.com/groups/123/members',
+    'https://facebook.com/login',
     'https://localhost/post',
     'https://facebook.com:8080/post',
   ])('rejects %s', url => {
     expect(publicSourceUrl(url, 'facebook')).toBeNull()
   })
   it('accepts HTTPS Facebook and Instagram post URLs', () => {
+    expect(
+      publicSourceUrl(
+        'https://www.facebook.com/groups/123/posts/456/',
+        'facebook',
+      ),
+    ).toBeTruthy()
     expect(
       publicSourceUrl('https://www.facebook.com/page/posts/123', 'facebook'),
     ).toBeTruthy()

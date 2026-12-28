@@ -5,12 +5,21 @@ import { AiRoutingService } from '../../ai-routing/ai-routing.service'
 import { AiWorkload } from '../../ai-routing/ai-routing.types'
 import { scraperConfig } from '../../leads/scrapers/scraper-config'
 import { extractPhone, normalizeNgPhone } from '../../leads/scrapers/extract'
-import { parseState } from '../../leads/scrapers/location'
 import {
   buyerFinderPublicDiscoveryEnabled,
   buyerFinderPublicRunEnabled,
 } from '../buyer-finder.constants'
 import { BuyerFinderConnectedSourceService } from './buyer-finder-connected-source.service'
+import {
+  buyerCommentFilter,
+  citySearchName,
+  citySearchTerm,
+  inferredLocation,
+  PUBLIC_POST_MAX_AGE_MS,
+  publicCollectionTimestamp,
+  publicGroupId,
+  sharedPublicScope,
+} from '../buyer-finder-policy'
 import {
   BuyerFinderApifyService,
   publicSourceUrl,
@@ -111,9 +120,39 @@ export class BuyerFinderIngestionService {
     ]
     let accounts = connected.accounts
     if (buyerFinderPublicRunEnabled(jobKey)) {
+      // One shared city-search account, not one scrape per subscriber. This
+      // discovers current posts and public group links without a curated list.
+      for (const state of [
+        ...new Set(settings.flatMap(row => row.target_states)),
+      ]) {
+        await this.saveAccount({
+          platform: 'facebook',
+          externalId: `city-search:${state}`,
+          url: 'https://www.facebook.com/',
+          state,
+          followers: 0,
+          row: {
+            name: `${citySearchName(state)} public property posts`,
+            type: 'city_search',
+          },
+        })
+      }
       for (const state of states) {
-        accounts += await this.discoverInstagram(state, jobKey)
-        accounts += await this.discoverFacebook(state, jobKey)
+        // Defer broad page discovery until after city posts and comments. Four
+        // up-front searches could otherwise consume the pilot budget before
+        // collecting even one buyer comment.
+        await this.saveAccount({
+          platform: 'facebook',
+          externalId: `page-discovery:${state}`,
+          url: 'https://www.facebook.com/',
+          state,
+          followers: 0,
+          row: {
+            name: `${citySearchName(state)} public page discovery`,
+            type: 'page_discovery',
+          },
+        })
+        accounts += 1
       }
     }
     if (buyerFinderPublicRunEnabled(jobKey) && fallbackSettings.length) {
@@ -196,20 +235,121 @@ export class BuyerFinderIngestionService {
     const pending = await this.prisma.buyer_finder_comments.findMany({
       where: {
         status: 'pending',
-        post: { account_id: { in: accounts.map(account => account.id) } },
+        post: {
+          account_id: { in: accounts.map(account => account.id) },
+          OR: [
+            { account: { source: 'connected_social' } },
+            {
+              published_at: {
+                gte: new Date(Date.now() - PUBLIC_POST_MAX_AGE_MS),
+              },
+            },
+          ],
+        },
       },
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       take: 250,
       select: { id: true },
     })
     const commentIds = pending.map(comment => comment.id)
+    const unallocated = await this.prisma.buyer_finder_candidates.findMany({
+      where: {
+        is_high_intent: true,
+        status: 'qualified',
+        allocations: { none: {} },
+        location_state: { in: states },
+        comment: {
+          post: {
+            account: { source: 'public' },
+            published_at: {
+              gte: new Date(Date.now() - PUBLIC_POST_MAX_AGE_MS),
+            },
+          },
+        },
+      },
+      select: { comment_id: true },
+      take: 250,
+    })
+    commentIds.push(...unallocated.map(candidate => candidate.comment_id))
     let posts = 0
     let backfilledAccounts = 0
     let revisitedPosts = 0
     let failedAccounts = 0
     const now = new Date()
+    // Stable daily rotation is shared by all subscribers, so varying discovery
+    // does not multiply requests when a second company clicks Scan now.
+    accounts.sort((a, b) => {
+      const priority = (account: typeof a) =>
+        account.source === 'connected_social'
+          ? 0
+          : account.account_type === 'city_search'
+            ? 1
+            : account.account_type === 'page_discovery'
+              ? 3
+              : 2
+      const difference = priority(a) - priority(b)
+      if (difference) return difference
+      const rank = (id: number) =>
+        createHash('sha256')
+          .update(sharedPublicScope('rotation', String(id), jobKey))
+          .digest('hex')
+      return rank(a.id).localeCompare(rank(b.id))
+    })
     for (const account of accounts) {
       try {
+        // A retry finishing tomorrow must not mark tomorrow's collection done.
+        const checkpoint =
+          account.source === 'public'
+            ? new Date(
+                Math.max(
+                  publicCollectionTimestamp(jobKey),
+                  account.last_scanned_at?.getTime() || 0,
+                ),
+              )
+            : now
+        if (account.account_type === 'page_discovery') {
+          if (
+            account.last_scanned_at &&
+            sharedPublicScope('week', '', jobKey, 'week') ===
+              sharedPublicScope(
+                'week',
+                '',
+                `buyer-finder-manual-${Math.floor(account.last_scanned_at.getTime() / 300_000)}`,
+                'week',
+              )
+          )
+            continue
+          await this.discoverFacebook(account.states[0], jobKey)
+          await this.prisma.buyer_finder_accounts.update({
+            where: { id: account.id },
+            data: { last_scanned_at: checkpoint },
+          })
+          continue
+        }
+        // The city-search pass already supplied posts for newly found groups.
+        // Begin broader group collection in the next daily window.
+        if (
+          account.account_type === 'public_group' &&
+          account.discovered_at &&
+          sharedPublicScope('day', '', jobKey) ===
+            sharedPublicScope(
+              'day',
+              '',
+              `buyer-finder-manual-${Math.floor(account.discovered_at.getTime() / 300_000)}`,
+            )
+        )
+          continue
+        if (
+          account.source === 'public' &&
+          account.last_scanned_at &&
+          sharedPublicScope('day', '', jobKey) ===
+            sharedPublicScope(
+              'day',
+              '',
+              `buyer-finder-manual-${Math.floor(account.last_scanned_at.getTime() / 300_000)}`,
+            )
+        )
+          continue
         const plan = this.postFetchPlan(account, now)
         const fetched = await this.fetchPosts(account, plan, jobKey)
         const minComments = account.company_id
@@ -228,6 +368,32 @@ export class BuyerFinderIngestionService {
             plan.since,
           )
           if (!normalized) continue
+          if (
+            account.source === 'public' &&
+            (!normalized.publishedAt ||
+              normalized.publishedAt.getTime() <
+                now.getTime() - PUBLIC_POST_MAX_AGE_MS ||
+              normalized.publishedAt > now)
+          )
+            continue
+          const existingPost = await this.prisma.buyer_finder_posts.findFirst({
+            where: {
+              platform: account.platform,
+              OR: [
+                { external_id: normalized.externalId },
+                { external_id: normalized.legacyExternalId },
+                { post_url: normalized.url },
+              ],
+            },
+          })
+          if (existingPost) normalized.externalId = existingPost.external_id
+          // Keep persisted IDs and the original source association. Already
+          // collected public comments are never scraped or reclassified again.
+          if (
+            account.source === 'public' &&
+            existingPost?.last_comments_scan_at
+          )
+            continue
           const post = await this.prisma.buyer_finder_posts.upsert({
             where: {
               platform_external_id: {
@@ -258,7 +424,10 @@ export class BuyerFinderIngestionService {
           // A public scan must never take ownership of a connected-source post.
           if (post.account_id !== account.id) continue
           posts += 1
-          if (normalized.commentCount >= minComments) {
+          if (
+            normalized.commentCount >=
+            (account.source === 'public' ? 1 : minComments)
+          ) {
             commentTargets.set(post.id, {
               post,
               rawExternalId: normalized.rawExternalId,
@@ -274,6 +443,15 @@ export class BuyerFinderIngestionService {
           where: {
             account_id: account.id,
             eligible_until: { gte: now },
+            ...(account.source === 'public'
+              ? {
+                  last_comments_scan_at: null,
+                  published_at: {
+                    gte: new Date(now.getTime() - PUBLIC_POST_MAX_AGE_MS),
+                    lte: now,
+                  },
+                }
+              : {}),
             OR: [
               { last_comments_scan_at: null },
               { last_comments_scan_at: { lte: revisitBefore } },
@@ -292,14 +470,12 @@ export class BuyerFinderIngestionService {
 
         let commentsComplete = true
         for (const { post, rawExternalId } of commentTargets.values()) {
-          if (post.context_status !== 'ready') {
-            await this.enrichPostContext(post.id)
-          }
           const comments = await this.fetchComments(
             account,
             {
               url: post.post_url,
               externalId: rawExternalId,
+              storedId: post.external_id,
             },
             jobKey,
           )
@@ -311,6 +487,10 @@ export class BuyerFinderIngestionService {
             )
             if (!value) continue
             if (value.authorExternalId === account.external_id) continue
+            const eligible = buyerCommentFilter(
+              value.text,
+              value.authorBio || '',
+            ).eligible
             const saved = await this.prisma.buyer_finder_comments.upsert({
               where: {
                 platform_external_id: {
@@ -331,6 +511,7 @@ export class BuyerFinderIngestionService {
                 phone_normalized: value.phone,
                 commented_at: value.commentedAt,
                 raw_payload: raw as any,
+                status: eligible ? 'pending' : 'filtered',
               },
               update: {
                 author_name: value.authorName,
@@ -345,6 +526,21 @@ export class BuyerFinderIngestionService {
             })
             if (saved.status === 'pending') commentIds.push(saved.id)
           }
+          if (
+            post.context_status !== 'ready' &&
+            comments.rows.some(raw => {
+              const value = this.normalizeComment(
+                raw,
+                account.platform,
+                post.external_id,
+              )
+              return (
+                value &&
+                buyerCommentFilter(value.text, value.authorBio || '').eligible
+              )
+            })
+          )
+            await this.enrichPostContext(post.id)
           if (!comments.succeeded) {
             commentsComplete = false
             continue
@@ -358,7 +554,7 @@ export class BuyerFinderIngestionService {
           await this.prisma.buyer_finder_accounts.update({
             where: { id: account.id },
             data: {
-              last_scanned_at: now,
+              last_scanned_at: checkpoint,
               ...(plan.backfill ? { backfill_completed_at: now } : {}),
             },
           })
@@ -391,10 +587,10 @@ export class BuyerFinderIngestionService {
   private async discoverInstagram(state: string, jobKey: string) {
     const limit = this.limit('BUYER_FINDER_MAX_ACCOUNTS_PER_STATE', 15)
     const rows = await this.apify.run<JsonRow>(
-      `${jobKey}:discover:instagram:${state}`,
+      sharedPublicScope('discover-instagram', state, jobKey, 'week'),
       scraperConfig.apify.instagramActor,
       {
-        search: `${state} real estate`,
+        search: `${citySearchName(state)} real estate`,
         searchType: 'user',
         resultsType: 'details',
         searchLimit: limit,
@@ -438,18 +634,14 @@ export class BuyerFinderIngestionService {
   }
 
   private async discoverFacebook(state: string, jobKey: string) {
-    const categories = [
-      `${state} Real Estate`,
-      `${state} Properties`,
-      `${state} Land for Sale`,
-    ]
+    const categories = [citySearchTerm(state, jobKey)]
     const limit = this.limit('BUYER_FINDER_MAX_ACCOUNTS_PER_STATE', 15)
     const rows = await this.apify.run<JsonRow>(
-      `${jobKey}:discover:facebook:${state}`,
+      sharedPublicScope('discover-facebook', state, jobKey, 'week'),
       scraperConfig.apify.fbSearchActor,
       {
         categories,
-        locations: [`${state}, Nigeria`],
+        locations: [`${citySearchName(state)}, Nigeria`],
         searchType: 'pages',
         resultsLimit: limit,
       },
@@ -556,6 +748,12 @@ export class BuyerFinderIngestionService {
   }
 
   private postFetchPlan(account: any, now: Date): PostFetchPlan {
+    if (account.source === 'public')
+      return {
+        backfill: false,
+        since: new Date(now.getTime() - PUBLIC_POST_MAX_AGE_MS),
+        limit: this.limit('BUYER_FINDER_PUBLIC_POST_LIMIT', 15),
+      }
     const backfill = !account.backfill_completed_at
     if (backfill) {
       return {
@@ -589,13 +787,56 @@ export class BuyerFinderIngestionService {
     }
     const sourceUrl = publicSourceUrl(account.profile_url, account.platform)
     if (!sourceUrl) throw new Error('Unsupported public source URL')
+    if (account.account_type === 'city_search') {
+      const state = account.states[0]
+      const rows = await this.apify.run<JsonRow>(
+        sharedPublicScope('city-posts', state, jobKey),
+        scraperConfig.apify.fbSearchActor,
+        {
+          categories: [citySearchTerm(state, jobKey)],
+          locations: [`${citySearchName(state)}, Nigeria`],
+          searchType: 'posts',
+          resultsLimit: plan.limit,
+        },
+        plan.limit,
+      )
+      for (const row of rows) {
+        const rawUrl = this.string(row.url, row.postUrl)
+        if (
+          !rawUrl ||
+          !publicSourceUrl(rawUrl, 'facebook') ||
+          row.isPrivate === true ||
+          row.isPublic === false
+        )
+          continue
+        const group = publicGroupId(new URL(rawUrl))
+        if (group)
+          await this.saveAccount({
+            platform: 'facebook',
+            externalId: `group:${group}`,
+            url: `https://www.facebook.com/groups/${group}/`,
+            state,
+            followers: 0,
+            row: {
+              name: row.groupTitle || `${citySearchName(state)} property group`,
+              type: 'public_group',
+            },
+          })
+      }
+      return {
+        rows: rows.filter(
+          row => row.isPrivate !== true && row.isPublic !== false,
+        ),
+        succeeded: true,
+      }
+    }
     const ageHours = Math.max(
       1,
       Math.ceil((Date.now() - plan.since.getTime()) / HOUR_MS),
     )
     if (account.platform === 'instagram') {
       const rows = await this.apify.run<JsonRow>(
-        `${jobKey}:posts:${account.id}`,
+        sharedPublicScope('posts', String(account.id), jobKey),
         scraperConfig.apify.instagramActor,
         {
           directUrls: [sourceUrl],
@@ -609,12 +850,17 @@ export class BuyerFinderIngestionService {
       return { rows, succeeded: true }
     }
     const rows = await this.apify.run<JsonRow>(
-      `${jobKey}:posts:${account.id}`,
-      scraperConfig.apify.postsActor,
+      sharedPublicScope('posts', String(account.id), jobKey),
+      account.account_type === 'public_group'
+        ? 'apify/facebook-groups-scraper'
+        : scraperConfig.apify.postsActor,
       {
         startUrls: [{ url: sourceUrl }],
         resultsLimit: plan.limit,
         onlyPostsNewerThan: `${ageHours} hours`,
+        ...(account.account_type === 'public_group'
+          ? { viewOption: 'CHRONOLOGICAL' }
+          : {}),
       },
       plan.limit,
     )
@@ -623,7 +869,7 @@ export class BuyerFinderIngestionService {
 
   private fetchComments(
     account: any,
-    post: { url: string; externalId: string },
+    post: { url: string; externalId: string; storedId?: string },
     jobKey: string,
   ) {
     if (account.source === 'connected_social') {
@@ -635,7 +881,12 @@ export class BuyerFinderIngestionService {
     if (account.platform === 'instagram') {
       return this.apify
         .run<JsonRow>(
-          `${jobKey}:comments:${account.id}:${post.externalId}`,
+          sharedPublicScope(
+            'comments',
+            `${account.platform}:${post.storedId || post.externalId}`,
+            jobKey,
+            'once',
+          ),
           scraperConfig.apify.instagramActor,
           {
             directUrls: [sourceUrl],
@@ -648,7 +899,12 @@ export class BuyerFinderIngestionService {
     }
     return this.apify
       .run<JsonRow>(
-        `${jobKey}:comments:${account.id}:${post.externalId}`,
+        sharedPublicScope(
+          'comments',
+          `${account.platform}:${post.storedId || post.externalId}`,
+          jobKey,
+          'once',
+        ),
         scraperConfig.apify.fbCommentsActor,
         {
           startUrls: [{ url: sourceUrl }],
@@ -669,7 +925,14 @@ export class BuyerFinderIngestionService {
       row.permalink,
       row.permalink_url,
     )
-    const externalId = this.string(row.id, row.postId, row.shortCode, url)
+    const pathId = url?.match(/\/(?:posts|permalink)\/(\d+)(?:\/|\?|$)/)?.[1]
+    const externalId = this.string(
+      platform === 'facebook' ? row.legacyId || pathId : undefined,
+      row.id,
+      row.postId,
+      row.shortCode,
+      url,
+    )
     if (!url || !externalId || !publicSourceUrl(url, platform)) return null
     const publishedAt = this.date(
       row.timestamp,
@@ -682,8 +945,14 @@ export class BuyerFinderIngestionService {
       return null
     }
     return {
-      rawExternalId: externalId,
+      rawExternalId: this.string(
+        row.id,
+        row.postId,
+        row.shortCode,
+        externalId,
+      )!,
       externalId: `${platform}-${externalId}`,
+      legacyExternalId: `${platform}-${this.string(row.id, row.postId, row.shortCode, url)}`,
       url,
       caption: this.string(row.caption, row.text, row.message, row.description),
       publishedAt,
@@ -739,7 +1008,8 @@ export class BuyerFinderIngestionService {
       row.ownerId,
       authorHandle,
     )
-    const rawId = this.string(row.id, row.commentId, row.url)
+    const commentUrl = this.string(row.commentUrl, row.url)
+    const rawId = this.string(row.id, row.commentId, commentUrl)
     const externalId =
       rawId ||
       createHash('sha256')
@@ -782,9 +1052,10 @@ export class BuyerFinderIngestionService {
   private async enrichPostContext(postId: number) {
     const post = await this.prisma.buyer_finder_posts.findUnique({
       where: { id: postId },
+      include: { account: true },
     })
     if (!post) return
-    const fallbackState = parseState(post.caption || '')
+    const fallbackState = inferredLocation(post)
     const propertyMatch = (post.caption || '').match(
       /\b(\d+[- ]?bedroom\s+)?(duplex|bungalow|apartment|flat|terrace|land|plot|house|office|shop|warehouse)\b/i,
     )
@@ -805,7 +1076,13 @@ export class BuyerFinderIngestionService {
       if (start >= 0 && end > start) {
         const value = JSON.parse(result.text.slice(start, end + 1))
         propertyType = String(value.property_type || '').trim() || propertyType
-        location = String(value.specific_location || '').trim() || location
+        const proposed = String(value.specific_location || '').trim()
+        // Keep location grounded in the original caption, not a model guess.
+        if (
+          proposed &&
+          (post.caption || '').toLowerCase().includes(proposed.toLowerCase())
+        )
+          location = proposed
       }
     } catch {
       this.logger.debug(`Using deterministic context for post ${post.id}`)

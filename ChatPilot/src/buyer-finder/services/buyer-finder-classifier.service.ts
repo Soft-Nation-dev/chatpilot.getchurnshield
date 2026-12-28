@@ -3,7 +3,11 @@ import { AiRoutingService } from '../../ai-routing/ai-routing.service'
 import { AiWorkload } from '../../ai-routing/ai-routing.types'
 import { PrismaService } from '../../prisma/prisma.service'
 import { extractPhone, normalizeNgPhone } from '../../leads/scrapers/extract'
-import { parseState } from '../../leads/scrapers/location'
+import {
+  buyerCommentFilter,
+  inferredLocation,
+  PUBLIC_POST_MAX_AGE_MS,
+} from '../buyer-finder-policy'
 import { BuyerFinderAllocationService } from './buyer-finder-allocation.service'
 
 type Verdict = {
@@ -16,9 +20,7 @@ type Verdict = {
 }
 
 const INTENT_PATTERN =
-  /\b(how much|price|location|available|payment plan|inspection|inspect|c\s*of\s*o|title|send (me )?(details|picture|video)|interested|want to buy|want to rent|abeg|wetin)\b/i
-const NOISE_PATTERN =
-  /^(nice|beautiful|wow|lovely|amazing|congratulations|great|cool|good one)(\s+(house|home|property|place|one))?[\s!.]*$/i
+  /\b(how much|price|location|available|payment plan|inspection|inspect|c\s*of\s*o|title|send (me )?(details|picture|video)|interested|want to buy|want to rent|dm|inbox|abeg|wetin)\b/i
 
 @Injectable()
 export class BuyerFinderClassifierService {
@@ -36,8 +38,22 @@ export class BuyerFinderClassifierService {
       include: { post: { include: { account: true } }, candidate: true },
     })
     if (!comment) return null
+    // Persisted retry IDs can outlive the collection window. Do not allocate
+    // stale public enquiries merely because an older job is retried later.
+    if (comment.post.account?.source === 'public') {
+      const publishedAt = comment.post.published_at?.getTime()
+      if (
+        !publishedAt ||
+        publishedAt < Date.now() - PUBLIC_POST_MAX_AGE_MS ||
+        publishedAt > Date.now()
+      )
+        return null
+    }
     if (comment.status === 'classified') {
-      if (comment.candidate?.is_high_intent && comment.candidate.status === 'qualified') {
+      if (
+        comment.candidate?.is_high_intent &&
+        comment.candidate.status === 'qualified'
+      ) {
         await this.allocation.allocate(comment.candidate.id)
       }
       return comment.candidate
@@ -49,23 +65,24 @@ export class BuyerFinderClassifierService {
     const phone = normalized
       ? BigInt(normalized.replace(/\D/g, ''))
       : comment.phone_normalized
-    const location =
-      parseState(
-        `${comment.post.specific_location || ''} ${comment.post.caption || ''}`,
-      ) ||
-      comment.post.account?.states?.[0] ||
-      null
+    const location = inferredLocation(comment.post)
+    const filter = buyerCommentFilter(text, comment.author_bio || '')
 
     let verdict: Verdict
-    if (
-      !text ||
-      text.length <= 2 ||
-      !/[a-z0-9]/i.test(text) ||
-      NOISE_PATTERN.test(text)
-    ) {
-      verdict = this.ruleVerdict(false, 1, 'Praise or low-information comment')
+    if (!filter.eligible) {
+      verdict = this.ruleVerdict(false, 1, filter.reason)
     } else {
-      verdict = await this.modelVerdict(comment, Boolean(phone))
+      verdict = await this.modelVerdict(
+        {
+          ...comment,
+          comment_text: filter.cleaned,
+          post: {
+            ...comment.post,
+            specific_location: comment.post.specific_location || location,
+          },
+        },
+        Boolean(phone),
+      )
     }
 
     const channel = phone ? 'whatsapp' : comment.platform.toLowerCase()

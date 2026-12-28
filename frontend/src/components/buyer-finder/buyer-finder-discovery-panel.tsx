@@ -344,6 +344,7 @@ export function BuyerFinderDiscoveryPanel() {
                     : 'Manual pilot: Scan now also checks public posts. Scheduled public scraping is off to conserve credits.'}
             </p>
             <p className="mt-1">{settings.public_discovery.free_only ? 'Free-credit limits apply. ' : 'Configured spending limits apply. '}Find and review only—no automatic outreach.</p>
+            <p className="mt-1">Shared city pool: public collection is reused across companies each UTC day. Only posts from the last 48 hours qualify; successfully collected posts are not re-scraped for comments. City searches discover public group links automatically—coverage varies by available results.</p>
           </div>
         )}
 
@@ -354,8 +355,7 @@ export function BuyerFinderDiscoveryPanel() {
               <span>Last successful scan: {formatTime(status?.last_successful_scan)}</span>
             </div>
             <div className="text-[11px] text-slate-400">
-              First scan: up to 100 posts from 90 days. Later scans: up to 25 new posts; active posts are monitored for
-              seven days.
+              Public discovery: last 48 hours, shared daily collection and rotating sources. Connected accounts keep their separate history scan.
             </div>
             {sourceFailure && (
               <div className="flex items-start gap-2 text-amber-700">
@@ -412,7 +412,7 @@ export function BuyerFinderDiscoveryPanel() {
                   onClick={() => toggleState(state)}
                   className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${selectedStates.includes(state) ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}
                 >
-                  {state}
+                  {state === 'Rivers' ? 'Port Harcourt / Rivers' : state}
                 </button>
               ))}
             </div>

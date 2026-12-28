@@ -126,9 +126,10 @@ run/dataset ID under operator control, then retry the original job. If the run
 cannot be identified, retain the reservation and review before a fresh scan.
 No automatic system can guarantee exactly-once start across that network gap.
 
-Only the four reviewed Apify-maintained Actors are allowed. Inputs target public
-Facebook pages/posts and public Instagram accounts/posts; private accounts,
-groups, login URLs and off-platform URLs are excluded. Do not supply cookies or
+Only reviewed Apify-maintained Actors are allowed, including the public Facebook
+Groups Scraper. Inputs target public Facebook pages/posts/groups and public
+Instagram accounts/posts; private accounts/groups, login URLs and off-platform
+URLs are excluded. Do not supply cookies or
 credentials to bypass access restrictions. Review platform terms and data
 retention obligations before expanding collection. Public enquiries are not
 consent to automated WhatsApp outreach.
@@ -185,6 +186,55 @@ BUYER_FINDER_MAX_COMMENTS_PER_POST=50
 
 Do not place the Apify token in GitHub source files or frontend environment
 variables. Store it only in the backend deployment secret store.
+
+## Shared city collection safeguards (December 28, 2026)
+
+- Public collection is shared across clients, not executed once per subscriber.
+  Daily source/post-search request keys are independent of company and button
+  click; successful sources are skipped for the rest of that UTC day. A city
+  collection may require several bounded Actor calls, not literally one API call.
+  Page discovery is cached weekly; comment-collection keys are permanent per post.
+  Broad page discovery runs after city-post/comment collection so it cannot spend
+  the whole pilot allowance before buyer comments are collected. Newly discovered
+  pages become available on the next scan. A small budget can leave some sources
+  incomplete; saved results remain available and limits are never raised silently.
+- City search terms and source order rotate deterministically by day, so all
+  customers share the same rotation. Rivers searches use Port Harcourt. Lagos,
+  Abuja and Enugu use their own city names. Public Facebook searches are prioritised
+  in the free pilot; connected Instagram collection continues separately.
+- City-post search automatically discovers public group links. Their returned
+  posts can be processed immediately; broader group collection begins next day
+  to avoid duplicate same-day work. The public-only Groups Scraper is used without
+  cookies. No promise is made that every group or every city post is discoverable.
+- Public posts require a known timestamp within 48 hours and not in the future.
+  This applies to initial collection too. Connected accounts retain their own
+  historical backfill policy. Discovery search can return older posts; these are
+  rejected before any comment collection or AI call, but discovery itself may
+  still have a provider cost.
+- Known public posts with a successful comment scan are not harvested again.
+  A page listing can still contain an already known post; its ID is checked before
+  requesting comments. This saves credit but deliberately misses comments added
+  after that first collection. Existing post IDs/source ownership are preserved.
+- All fetched comment IDs remain stored, including `filtered` noise. Emoji-only
+  praise, prayers, spam and identifiable agent promotions bypass AI. A post with
+  no eligible enquiry also skips AI context extraction. Original text is retained
+  for audit; emoji-stripped text is used for buyer classification. Short `DM` and
+  `price?` enquiries are kept. Rules cannot perfectly identify every spammer/agent.
+- Location is grounded in post context, then page name, then a single unambiguous
+  source location. Multi-city sources without a clear location stay unallocated.
+  This is the enquiry/property location, not a claim about the person's residence.
+- Public candidates live in a shared pool. Allocation remains fair and exclusive
+  to one eligible company per candidate; sharing the pool does not duplicate the
+  same prospect into every customer's inbox. Unclaimed fresh candidates can be
+  allocated later without scraping or reclassifying. Connected leads stay private.
+- Daily/monthly budgets, shadow review and manual-only activation are unchanged.
+  No live Actor was started for automated tests. To measure the pilot, record the
+  Apify Usage balance, click Scan now once, wait for completion (including retries),
+  and compare the settled provider usage. Reserved budget is not actual billed cost.
+
+Reviewed Actor documentation:
+https://apify.com/apify/facebook-groups-scraper and
+https://apify.com/apify/facebook-search-scraper/input-schema.
 
 ## Manual scan feedback and clean-slate activation
 

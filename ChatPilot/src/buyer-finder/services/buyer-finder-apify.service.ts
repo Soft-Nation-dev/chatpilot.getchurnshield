@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common'
 import { ApifyClient } from 'apify-client'
 import { PrismaService } from '../../prisma/prisma.service'
 import { buyerFinderPublicDiscoveryEnabled } from '../buyer-finder.constants'
+import { publicGroupId } from '../buyer-finder-policy'
 
 export function apifyBudgetCents(key: string, fallback = 0): number {
   const value = Number(process.env[key] ?? fallback)
@@ -31,9 +32,10 @@ export function publicSourceUrl(
       !(url.hostname === domain || url.hostname.endsWith(`.${domain}`))
     )
       return null
-    // Public page/post collection only. Do not send private group or login routes.
+    // Public page/post/group routes only; actors run without login cookies.
     if (
-      /^\/(groups|login|checkpoint|messages|direct)(\/|$)/i.test(url.pathname)
+      /^\/(login|checkpoint|messages|direct)(\/|$)/i.test(url.pathname) ||
+      (/^\/groups(\/|$)/i.test(url.pathname) && !publicGroupId(url))
     )
       return null
     url.hash = ''
@@ -74,6 +76,7 @@ export class BuyerFinderApifyService {
       'apify/facebook-posts-scraper',
       'apify/facebook-comments-scraper',
       'apify/instagram-scraper',
+      'apify/facebook-groups-scraper',
     ])
     if (!allowed.has(actorId))
       throw new Error('Apify Actor has not been approved for Buyer Finder')
