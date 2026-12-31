@@ -4,6 +4,7 @@ import {
   citySearchTerm,
   inferredLocation,
   sharedPublicScope,
+  reviewBuyerComment,
 } from './buyer-finder-policy'
 
 describe('shared city collection policy', () => {
@@ -71,5 +72,57 @@ describe('shared city collection policy', () => {
     expect(buyerCommentFilter('price?', 'Real estate agent')).toMatchObject({
       eligible: false,
     })
+  })
+
+  it.each([
+    '*NOW SELLING!!!* Luxury 3 bedroom property FOR SALE Lagos Price: #60M',
+    'FOR SALE: Duplex in Lagos. Location: Lekki. Inspection available.',
+    'Luxury duplex, price 60M. For more enquiries and inspection call 08000000000',
+    'Location Lagos, price available #realestateagent',
+  ])('rejects seller adverts despite buyer keywords: %s', text => {
+    expect(buyerCommentFilter(text).eligible).toBe(false)
+  })
+
+  it.each([
+    'price?',
+    'DM',
+    'How much is this house for sale?',
+    'Does the price include agent fees?',
+    'Can I inspect on Saturday?',
+  ])('preserves genuine questions: %s', text => {
+    expect(buyerCommentFilter(text).eligible).toBe(true)
+  })
+
+  it('rejects the actual post owner even when the source is a virtual city account', () => {
+    expect(
+      reviewBuyerComment({
+        comment_text: 'Available, DM',
+        author_external_id: 'seller',
+        post: {
+          raw_payload: { user: { id: 'seller' } },
+          account: { external_id: 'city-search:Lagos' },
+        },
+      }).eligible,
+    ).toBe(false)
+    expect(
+      reviewBuyerComment({
+        comment_text: 'Available?',
+        author_external_id: 'buyer',
+        post: { raw_payload: { user: { id: 'seller' } } },
+      }).eligible,
+    ).toBe(true)
+  })
+
+  it('rejects copied captions independently of seller identity', () => {
+    const caption = 'Three bedroom duplex with pool, price 60 million'
+    expect(
+      reviewBuyerComment({ comment_text: caption, post: { caption } }).eligible,
+    ).toBe(false)
+    expect(
+      reviewBuyerComment({
+        comment_text: 'What is the price?',
+        post: { caption },
+      }).eligible,
+    ).toBe(true)
   })
 })

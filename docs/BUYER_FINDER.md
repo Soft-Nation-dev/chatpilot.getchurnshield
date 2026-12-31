@@ -236,6 +236,22 @@ Reviewed Actor documentation:
 https://apify.com/apify/facebook-groups-scraper and
 https://apify.com/apify/facebook-search-scraper/input-schema.
 
+## Buyer-only classification and saved results
+
+- Comments from the actual post author (including virtual city-search sources),
+  copied listing captions and explicit seller advertisements are filtered before
+  AI. Their comment IDs and original text stay saved for audit and deduplication.
+- Price/location/inspection words in a seller advert do not qualify a buyer. AI
+  rejection is respected. Unavailable or malformed classification leaves the
+  saved comment pending for bounded retries, never a fabricated score of 8/10.
+- Every eligible distinct comment can become a separate saved candidate and
+  allocation. The dashboard reads persisted allocations (up to 50 per request),
+  so multiple buyers remain after reload. A scan does not guarantee any minimum
+  number of genuine buyers. Allocation and feed guards exclude legacy sellers.
+- Regression tests use mocked collection/model responses, including several
+  buyers beneath one seller post, duplicate comment IDs and the reported seller
+  repost. They do not start Apify Actors or consume the scraping allowance.
+
 ## Manual scan feedback and clean-slate activation
 
 The Scan now action opens a confirmation explaining saved targeting, potential

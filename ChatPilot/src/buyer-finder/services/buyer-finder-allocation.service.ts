@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { NotificationsService } from '../../notifications/notifications.service'
 import { PrismaService } from '../../prisma/prisma.service'
+import { reviewBuyerComment } from '../buyer-finder-policy'
 
 @Injectable()
 export class BuyerFinderAllocationService {
@@ -25,6 +26,9 @@ export class BuyerFinderAllocationService {
           },
         })
         if (!candidate?.is_high_intent || !candidate.location_state) {
+          return { candidate: null, allocations: [] }
+        }
+        if (!reviewBuyerComment(candidate.comment).eligible) {
           return { candidate: null, allocations: [] }
         }
 

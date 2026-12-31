@@ -14,6 +14,7 @@ import {
   buyerFinderPublicDiscoveryEnabled,
 } from '../buyer-finder.constants'
 import { BuyerFinderConnectedSourceService } from './buyer-finder-connected-source.service'
+import { reviewBuyerComment } from '../buyer-finder-policy'
 
 @Injectable()
 export class BuyerFinderService {
@@ -29,12 +30,13 @@ export class BuyerFinderService {
       create: { company_id: companyId },
       update: {},
     })
-    if (syncSources) await this.connectedSource.sync([
-      {
-        company_id: companyId,
-        target_states: settings.target_states,
-      },
-    ])
+    if (syncSources)
+      await this.connectedSource.sync([
+        {
+          company_id: companyId,
+          target_states: settings.target_states,
+        },
+      ])
     const sources = await this.connectedSource.status(companyId)
     return {
       ...settings,
@@ -105,9 +107,13 @@ export class BuyerFinderService {
         ...(filters.status && filters.status !== 'all'
           ? { status: filters.status }
           : {}),
-        ...(filters.channel && filters.channel !== 'all'
-          ? { candidate: { channel: filters.channel } }
-          : {}),
+        candidate: {
+          is_high_intent: true,
+          status: 'qualified',
+          ...(filters.channel && filters.channel !== 'all'
+            ? { channel: filters.channel }
+            : {}),
+        },
       },
       include: {
         candidate: {
@@ -122,40 +128,43 @@ export class BuyerFinderService {
       orderBy: { allocated_at: 'desc' },
       take: filters.limit || 50,
     })
-    return rows.map(row => ({
-      id: row.id,
-      status: row.status,
-      allocated_at: row.allocated_at,
-      contacted_at: row.contacted_at,
-      lead_id: row.lead_id,
-      prospect: {
-        name: row.candidate.comment.author_name,
-        handle: row.candidate.comment.author_handle,
-        profile_url:
-          row.candidate.profile_url || row.candidate.comment.author_profile_url,
-        phone: row.candidate.phone_normalized,
-      },
-      channel: row.candidate.channel,
-      location_state: row.candidate.location_state,
-      intent_score: row.candidate.intent_score,
-      intent_reason: row.candidate.intent_reason,
-      dm_script: row.candidate.dm_script,
-      whatsapp_script: row.candidate.whatsapp_script,
-      comment: row.candidate.comment.comment_text,
-      post: {
-        url: row.candidate.comment.post.post_url,
-        caption: row.candidate.comment.post.caption,
-        property_type: row.candidate.comment.post.property_type,
-        specific_location: row.candidate.comment.post.specific_location,
-        published_at: row.candidate.comment.post.published_at,
-      },
-      source: {
-        type: row.candidate.comment.post.account?.source || 'public',
-        name: row.candidate.comment.post.account?.display_name || null,
-        platform: row.candidate.comment.post.platform,
-      },
-      events: row.events,
-    }))
+    return rows
+      .filter(row => reviewBuyerComment(row.candidate.comment).eligible)
+      .map(row => ({
+        id: row.id,
+        status: row.status,
+        allocated_at: row.allocated_at,
+        contacted_at: row.contacted_at,
+        lead_id: row.lead_id,
+        prospect: {
+          name: row.candidate.comment.author_name,
+          handle: row.candidate.comment.author_handle,
+          profile_url:
+            row.candidate.profile_url ||
+            row.candidate.comment.author_profile_url,
+          phone: row.candidate.phone_normalized,
+        },
+        channel: row.candidate.channel,
+        location_state: row.candidate.location_state,
+        intent_score: row.candidate.intent_score,
+        intent_reason: row.candidate.intent_reason,
+        dm_script: row.candidate.dm_script,
+        whatsapp_script: row.candidate.whatsapp_script,
+        comment: row.candidate.comment.comment_text,
+        post: {
+          url: row.candidate.comment.post.post_url,
+          caption: row.candidate.comment.post.caption,
+          property_type: row.candidate.comment.post.property_type,
+          specific_location: row.candidate.comment.post.specific_location,
+          published_at: row.candidate.comment.post.published_at,
+        },
+        source: {
+          type: row.candidate.comment.post.account?.source || 'public',
+          name: row.candidate.comment.post.account?.display_name || null,
+          platform: row.candidate.comment.post.platform,
+        },
+        events: row.events,
+      }))
   }
 
   async usage(companyId: number) {
@@ -189,29 +198,42 @@ export class BuyerFinderService {
     }
   }
 
-  private async scanFeedback(companyId: number, settings: {
-    manual_scan_job_id?: string | null
-    manual_scan_requested_at?: Date | null
-  }) {
-    if (!settings.manual_scan_job_id || !settings.manual_scan_requested_at) return null
+  private async scanFeedback(
+    companyId: number,
+    settings: {
+      manual_scan_job_id?: string | null
+      manual_scan_requested_at?: Date | null
+    },
+  ) {
+    if (!settings.manual_scan_job_id || !settings.manual_scan_requested_at)
+      return null
     const job = await this.queue.getJob(settings.manual_scan_job_id)
     const state = job ? await job.getState() : 'unknown'
     const progress = job?.progress as { stage?: string } | undefined
     const stages = ['discovering', 'scanning', 'qualifying']
     const completed = state === 'completed'
     const skipped = completed && job?.returnvalue?.skipped
-    const stage = skipped ? 'paused'
-      : completed ? 'completed'
-      : state === 'failed' ? 'failed'
-      : state === 'unknown' ? 'unavailable'
-      : state === 'delayed' ? 'retrying'
-      : state === 'active' ? (stages.includes(progress?.stage || '') ? progress!.stage! : 'starting')
-      : 'queued'
+    const stage = skipped
+      ? 'paused'
+      : completed
+        ? 'completed'
+        : state === 'failed'
+          ? 'failed'
+          : state === 'unknown'
+            ? 'unavailable'
+            : state === 'delayed'
+              ? 'retrying'
+              : state === 'active'
+                ? stages.includes(progress?.stage || '')
+                  ? progress!.stage!
+                  : 'starting'
+                : 'queued'
     // Only allocations owned by this tenant are counted. Never expose shared
     // source names, job payloads, provider errors or other companies' counters.
     const opportunities = await this.prisma.buyer_finder_allocations.count({
       where: {
         company_id: companyId,
+        candidate: { is_high_intent: true, status: 'qualified' },
         allocated_at: {
           gte: settings.manual_scan_requested_at,
           ...(job?.finishedOn ? { lte: new Date(job.finishedOn) } : {}),
@@ -223,7 +245,12 @@ export class BuyerFinderService {
       active: !['completed', 'failed', 'paused', 'unavailable'].includes(stage),
       requested_at: settings.manual_scan_requested_at,
       finished_at: job?.finishedOn ? new Date(job.finishedOn) : null,
-      attempt: job ? Math.min((job.attemptsMade || 0) + (state === 'active' ? 1 : 0), Number(job.opts.attempts) || 1) : 0,
+      attempt: job
+        ? Math.min(
+            (job.attemptsMade || 0) + (state === 'active' ? 1 : 0),
+            Number(job.opts.attempts) || 1,
+          )
+        : 0,
       max_attempts: Number(job?.opts.attempts) || 3,
       new_opportunities: opportunities,
     }
@@ -241,8 +268,15 @@ export class BuyerFinderService {
     }
     if (settings.manual_scan_job_id) {
       const existing = await this.queue.getJob(settings.manual_scan_job_id)
-      if (existing && !['completed', 'failed', 'unknown'].includes(await existing.getState())) {
-        return { queued: true, reused: true, scan: await this.scanFeedback(companyId, settings) }
+      if (
+        existing &&
+        !['completed', 'failed', 'unknown'].includes(await existing.getState())
+      ) {
+        return {
+          queued: true,
+          reused: true,
+          scan: await this.scanFeedback(companyId, settings),
+        }
       }
     }
     const queuedJob = await this.queue.add(
@@ -263,9 +297,10 @@ export class BuyerFinderService {
       where: { company_id: companyId },
       data: {
         manual_scan_job_id: String(job.id),
-        manual_scan_requested_at: settings.manual_scan_job_id === String(job.id)
-          ? settings.manual_scan_requested_at
-          : new Date(job.timestamp),
+        manual_scan_requested_at:
+          settings.manual_scan_job_id === String(job.id)
+            ? settings.manual_scan_requested_at
+            : new Date(job.timestamp),
       },
     })
     return { queued: true, scan: await this.scanFeedback(companyId, updated) }
@@ -276,7 +311,10 @@ export class BuyerFinderService {
     allocationId: number,
     input: { action: string; script?: string },
   ) {
-    if (process.env.COLD_OUTREACH_ENABLED !== 'true' && ['whatsapp_opened', 'contacted'].includes(input.action)) {
+    if (
+      process.env.COLD_OUTREACH_ENABLED !== 'true' &&
+      ['whatsapp_opened', 'contacted'].includes(input.action)
+    ) {
       throw new ForbiddenException('Cold outreach is disabled')
     }
     const allocation = await this.prisma.buyer_finder_allocations.findFirst({

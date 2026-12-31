@@ -55,6 +55,53 @@ const SELLER =
 const SPAM =
   /\b(?:crypto|forex|betting|jackpot|giveaway|airdrop|double your|guaranteed returns|investment scheme|recover your funds|click (?:the |my )?link|follow (?:me|us)|promote (?:it|your)|send (?:it|pic|this) (?:on|to))\b/i
 
+const SELLER_ADVERT =
+  /^(?:\W|_)*(?:now selling|just listed|new listing|fresh listing|for sale|for rent|to let|distress(?:ed)? sale|direct brief)\b|\b(?:for (?:more )?(?:enquiries|inquiries|inspection|details)[\s\S]{0,45}(?:call|contact|whatsapp)|(?:call|contact|whatsapp)\s+(?:us|me)\s+(?:on|at)\s*\+?\d)/i
+
+type StoredBuyerComment = {
+  comment_text: string
+  author_bio?: string | null
+  author_external_id?: string | null
+  post?: {
+    caption?: string | null
+    raw_payload?: unknown
+    account?: { external_id?: string | null } | null
+  }
+}
+
+// Author identity comes from the actual post, not a virtual city-search account.
+export function reviewBuyerComment(comment: StoredBuyerComment) {
+  const raw = (comment.post?.raw_payload || {}) as Record<string, any>
+  const owners = [
+    raw.user?.id,
+    raw.author?.id,
+    raw.owner?.id,
+    raw.from?.id,
+    raw.ownerId,
+    raw.authorId,
+    raw.ownerUsername,
+    comment.post?.account?.external_id,
+  ]
+    .filter(value => value !== null && value !== undefined)
+    .map(String)
+  if (comment.author_external_id && owners.includes(comment.author_external_id))
+    return {
+      eligible: false,
+      cleaned: comment.comment_text,
+      reason: 'Comment from the property post author',
+    }
+  const compact = (value: string) =>
+    value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  const caption = compact(comment.post?.caption || '')
+  if (caption.length >= 20 && compact(comment.comment_text) === caption)
+    return {
+      eligible: false,
+      cleaned: comment.comment_text,
+      reason: 'Copied property post, not a buyer enquiry',
+    }
+  return buyerCommentFilter(comment.comment_text, comment.author_bio || '')
+}
+
 export function buyerCommentFilter(text: string, bio = '') {
   const cleaned = text
     .replace(
@@ -73,6 +120,8 @@ export function buyerCommentFilter(text: string, bio = '') {
     return { eligible: false, cleaned, reason: 'Spam or promotion' }
   if (
     SELLER.test(cleaned) ||
+    SELLER_ADVERT.test(cleaned) ||
+    /#(?:realestateagent|realtor|propertyforsale)\b/i.test(cleaned) ||
     /\b(?:realtor|real estate agent|property broker)\b/i.test(bio)
   )
     return { eligible: false, cleaned, reason: 'Agent or seller promotion' }

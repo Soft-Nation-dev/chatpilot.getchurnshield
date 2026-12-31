@@ -50,6 +50,28 @@ describe('BuyerFinderIngestionService adaptive scanning', () => {
     ).toBeNull()
   })
 
+  it('uses the comment profile and timestamp rather than a nested post identity', () => {
+    const result = (service as any).normalizeComment(
+      {
+        id: 'comment-9',
+        text: 'Price?',
+        profileId: 'buyer-9',
+        profileName: 'Interested buyer',
+        profileUrl: 'https://facebook.com/buyer-9',
+        author: { id: 'seller', name: 'Post seller' },
+        date: now.toISOString(),
+      },
+      'facebook',
+      'post-1',
+    )
+    expect(result).toMatchObject({
+      authorExternalId: 'buyer-9',
+      authorName: 'Interested buyer',
+      authorProfileUrl: 'https://facebook.com/buyer-9',
+      commentedAt: now,
+    })
+  })
+
   it('uses a 90-day, 100-post plan until an account is backfilled', () => {
     const plan = (service as any).postFetchPlan(
       { backfill_completed_at: null, last_scanned_at: now },
@@ -257,6 +279,58 @@ describe('public ingestion credit protection', () => {
     const result = await s.service.scan(s.jobKey)
     expect(result.commentIds).toContain(42)
     expect(s.fetchPosts).not.toHaveBeenCalled()
+  })
+
+  it('saves and queues every distinct buyer while retaining seller IDs as filtered', async () => {
+    const s = setup()
+    Object.assign(s.account, {
+      external_id: 'city-search:Lagos',
+      account_type: 'city_search',
+    })
+    const advert = 'NOW SELLING a luxury duplex in Lagos. Price 60 million'
+    s.fetchPosts.mockResolvedValue({
+      rows: [
+        { ...s.row, text: advert, user: { id: 'seller' }, commentsCount: 5 },
+      ],
+      succeeded: true,
+    })
+    const rows = [
+      { id: 'buyer-1', profileId: 'person-1', text: 'Price?' },
+      { id: 'buyer-2', profileId: 'person-2', text: 'DM' },
+      {
+        id: 'buyer-3',
+        profileId: 'person-3',
+        text: 'Can I book an inspection?',
+      },
+      { id: 'seller-1', profileId: 'seller', text: 'DM for price' },
+      { id: 'copy-1', profileId: 'copy', text: advert },
+    ]
+    s.fetchComments.mockResolvedValue({
+      rows: [...rows, rows[0]],
+      succeeded: true,
+    })
+    const saved = new Map<string, any>()
+    s.prisma.buyer_finder_comments.upsert.mockImplementation(
+      async ({ create }) => {
+        if (!saved.has(create.external_id))
+          saved.set(create.external_id, { ...create, id: saved.size + 1 })
+        return saved.get(create.external_id)
+      },
+    )
+    jest
+      .spyOn(s.service as any, 'enrichPostContext')
+      .mockResolvedValue(undefined)
+    const result = await s.service.scan(s.jobKey)
+    expect(result.commentIds).toEqual([1, 2, 3])
+    expect(saved.size).toBe(5)
+    expect([...saved.values()].map(row => row.status)).toEqual([
+      'pending',
+      'pending',
+      'pending',
+      'filtered',
+      'filtered',
+    ])
+    expect(s.ai.generate).not.toHaveBeenCalled()
   })
 
   it('collects city posts before spending credit discovering additional pages', async () => {

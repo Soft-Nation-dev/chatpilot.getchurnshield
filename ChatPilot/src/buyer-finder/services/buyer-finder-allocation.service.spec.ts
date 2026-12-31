@@ -1,6 +1,32 @@
 import { BuyerFinderAllocationService } from './buyer-finder-allocation.service'
 
 describe('BuyerFinderAllocationService', () => {
+  it('does not allocate a previously qualified seller advert', async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      buyer_finder_candidates: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 19,
+          is_high_intent: true,
+          location_state: 'Lagos',
+          comment: {
+            comment_text: 'NOW SELLING duplex, price 60 million',
+            post: { account: { source: 'public' } },
+          },
+        }),
+      },
+      buyer_finder_settings: { findMany: jest.fn() },
+    }
+    const notifications = { create: jest.fn() }
+    const service = new BuyerFinderAllocationService(
+      { $transaction: async callback => callback(tx) } as any,
+      notifications as any,
+    )
+    expect(await service.allocate(19)).toBe(0)
+    expect(tx.buyer_finder_settings.findMany).not.toHaveBeenCalled()
+    expect(notifications.create).not.toHaveBeenCalled()
+  })
+
   it('locks, allocates an owned-social candidate once, and notifies its company', async () => {
     const candidate = {
       id: 19,

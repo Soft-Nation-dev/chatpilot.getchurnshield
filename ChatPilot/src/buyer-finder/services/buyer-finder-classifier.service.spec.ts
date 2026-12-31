@@ -18,7 +18,21 @@ const comment = (text: string) => ({
 })
 
 describe('BuyerFinderClassifierService', () => {
-  function serviceFor(value: any, generate = jest.fn()) {
+  function serviceFor(
+    value: any,
+    generate = jest
+      .fn()
+      .mockResolvedValue({
+        provider: 'test',
+        text: JSON.stringify({
+          is_high_intent: true,
+          intent_score: 8,
+          reason: 'Buyer enquiry',
+          dm_script: '',
+          whatsapp_script: '',
+        }),
+      }),
+  ) {
     const candidate = {
       id: 22,
       is_high_intent: false,
@@ -114,7 +128,18 @@ describe('BuyerFinderClassifierService', () => {
       value.post.account.states = ['Enugu']
       const setup = serviceFor(
         value,
-        jest.fn().mockRejectedValue(new Error('offline')),
+        jest
+          .fn()
+          .mockResolvedValue({
+            provider: 'test',
+            text: JSON.stringify({
+              is_high_intent: true,
+              intent_score: 8,
+              reason: 'Buyer enquiry',
+              dm_script: '',
+              whatsapp_script: '',
+            }),
+          }),
       )
       const result = await setup.service.classify(11)
       expect(setup.generate).toHaveBeenCalled()
@@ -132,21 +157,20 @@ describe('BuyerFinderClassifierService', () => {
     expect(result?.location_state).toBeNull()
   })
 
-  it('uses the deterministic intent fallback when providers are unavailable', async () => {
+  it('keeps enquiries pending for retry instead of inventing buyers when AI is unavailable', async () => {
     const generate = jest.fn().mockRejectedValue(new Error('quota'))
     const setup = serviceFor(
       comment('How much? Can I inspect on Saturday?'),
       generate,
     )
-    const result = await setup.service.classify(11)
-
+    await expect(setup.service.classify(11)).rejects.toThrow('saved for retry')
     expect(generate).toHaveBeenCalled()
-    expect(result?.is_high_intent).toBe(true)
-    expect(result?.intent_score).toBe(8)
-    expect(setup.allocation.allocate).toHaveBeenCalledWith(22)
+    expect(setup.tx.buyer_finder_candidates.upsert).not.toHaveBeenCalled()
+    expect(setup.tx.buyer_finder_comments.update).not.toHaveBeenCalled()
+    expect(setup.allocation.allocate).not.toHaveBeenCalled()
   })
 
-  it('does not let a model downgrade an obvious property enquiry', async () => {
+  it('respects model rejection instead of forcing keyword matches to score eight', async () => {
     const generate = jest.fn().mockResolvedValue({
       provider: 'cloudflare',
       text: JSON.stringify({
@@ -164,9 +188,39 @@ describe('BuyerFinderClassifierService', () => {
 
     const result = await setup.service.classify(11)
 
-    expect(result?.is_high_intent).toBe(true)
-    expect(result?.intent_score).toBe(8)
-    expect(result?.classifier).toBe('rule')
-    expect(setup.allocation.allocate).toHaveBeenCalledWith(22)
+    expect(result?.is_high_intent).toBe(false)
+    expect(result?.intent_score).toBe(1)
+    expect(result?.classifier).toBe('cloudflare')
+    expect(setup.allocation.allocate).not.toHaveBeenCalled()
+  })
+
+  it('rejects the reported seller advert before AI, even if it was previously classified', async () => {
+    const text =
+      '*NOW SELLING!!!* Luxury 3 bedroom property FOR SALE LAGOS Price: #60M Title: Governors Consent. For more enquiries and inspection call 08000000000 #realestateagent'
+    const value = comment(text)
+    const setup = serviceFor({
+      ...value,
+      status: 'classified',
+      candidate: { id: 22, is_high_intent: true, status: 'qualified' },
+      post: { ...value.post, caption: text },
+    })
+    const result = await setup.service.classify(11)
+    expect(result?.is_high_intent).toBe(false)
+    expect(result?.status).toBe('rejected')
+    expect(setup.generate).not.toHaveBeenCalled()
+    expect(setup.allocation.allocate).not.toHaveBeenCalled()
+  })
+
+  it('does not treat a string false as an approved buyer', async () => {
+    const setup = serviceFor(
+      comment('price?'),
+      jest
+        .fn()
+        .mockResolvedValue({
+          text: '{"is_high_intent":"false","intent_score":8}',
+        }),
+    )
+    await expect(setup.service.classify(11)).rejects.toThrow('saved for retry')
+    expect(setup.allocation.allocate).not.toHaveBeenCalled()
   })
 })

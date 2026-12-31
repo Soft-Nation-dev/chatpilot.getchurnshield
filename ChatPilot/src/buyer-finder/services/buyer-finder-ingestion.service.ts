@@ -11,7 +11,7 @@ import {
 } from '../buyer-finder.constants'
 import { BuyerFinderConnectedSourceService } from './buyer-finder-connected-source.service'
 import {
-  buyerCommentFilter,
+  reviewBuyerComment,
   citySearchName,
   citySearchTerm,
   inferredLocation,
@@ -486,11 +486,12 @@ export class BuyerFinderIngestionService {
               post.external_id,
             )
             if (!value) continue
-            if (value.authorExternalId === account.external_id) continue
-            const eligible = buyerCommentFilter(
-              value.text,
-              value.authorBio || '',
-            ).eligible
+            const eligible = reviewBuyerComment({
+              comment_text: value.text,
+              author_bio: value.authorBio,
+              author_external_id: value.authorExternalId,
+              post: { ...post, account },
+            }).eligible
             const saved = await this.prisma.buyer_finder_comments.upsert({
               where: {
                 platform_external_id: {
@@ -536,7 +537,12 @@ export class BuyerFinderIngestionService {
               )
               return (
                 value &&
-                buyerCommentFilter(value.text, value.authorBio || '').eligible
+                reviewBuyerComment({
+                  comment_text: value.text,
+                  author_bio: value.authorBio,
+                  author_external_id: value.authorExternalId,
+                  post: { ...post, account },
+                }).eligible
               )
             })
           )
@@ -1002,6 +1008,7 @@ export class BuyerFinderIngestionService {
       row.ownerUsername,
     )
     const authorExternalId = this.string(
+      row.profileId,
       owner.id,
       row.authorId,
       row.userId,
@@ -1026,6 +1033,7 @@ export class BuyerFinderIngestionService {
       externalId: `${platform}-${externalId}`,
       authorExternalId,
       authorName: this.string(
+        row.profileName,
         owner.fullName,
         owner.name,
         row.authorName,
@@ -1033,8 +1041,8 @@ export class BuyerFinderIngestionService {
       ),
       authorHandle,
       authorProfileUrl: this.string(
-        owner.profileUrl,
         row.profileUrl,
+        owner.profileUrl,
         row.authorProfileUrl,
         platform === 'instagram' && authorHandle
           ? `https://www.instagram.com/${authorHandle}/`
@@ -1045,7 +1053,7 @@ export class BuyerFinderIngestionService {
       phone: normalizedPhone
         ? BigInt(normalizedPhone.replace(/\D/g, ''))
         : null,
-      commentedAt: this.date(row.timestamp, row.createdAt, row.time),
+      commentedAt: this.date(row.date, row.timestamp, row.createdAt, row.time),
     }
   }
 
