@@ -1,4 +1,5 @@
 import { BuyerFinderIngestionService } from './buyer-finder-ingestion.service'
+import { BuyerFinderBudgetDeferredError } from './buyer-finder-apify.service'
 
 describe('BuyerFinderIngestionService adaptive scanning', () => {
   const service = new BuyerFinderIngestionService(
@@ -89,7 +90,7 @@ describe('BuyerFinderIngestionService adaptive scanning', () => {
     expect((service as any).postFetchPlan({ source: 'public' }, now)).toEqual({
       backfill: false,
       since: new Date('2026-11-27T08:00:00.000Z'),
-      limit: 15,
+      limit: 24,
     })
   })
 
@@ -164,6 +165,7 @@ describe('public ingestion credit protection', () => {
       min_post_comments: 3,
     }))
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       buyer_finder_settings: {
         findMany: jest.fn().mockResolvedValue(settings),
         updateMany: jest.fn(),
@@ -279,6 +281,63 @@ describe('public ingestion credit protection', () => {
     const result = await s.service.scan(s.jobKey)
     expect(result.commentIds).toContain(42)
     expect(s.fetchPosts).not.toHaveBeenCalled()
+  })
+
+  it('continues to another state when one state reaches its protected budget', async () => {
+    const s = setup()
+    s.prisma.buyer_finder_settings.findMany.mockResolvedValue([
+      {
+        id: 7,
+        company_id: 7,
+        target_states: ['Lagos', 'Abuja'],
+        min_post_comments: 1,
+      },
+    ] as never)
+    s.prisma.buyer_finder_accounts.findMany.mockResolvedValue([
+      { ...s.account, account_type: 'city_search' },
+      { ...s.account, id: 2, states: ['Abuja'], account_type: 'city_search' },
+    ] as never)
+    s.fetchPosts.mockImplementation(async (...args: unknown[]) => {
+      if ((args[0] as any).states[0] === 'Lagos')
+        throw new BuyerFinderBudgetDeferredError('budget')
+      return { rows: [], succeeded: true }
+    })
+    const result = await s.service.scan(s.jobKey)
+    expect(s.fetchPosts).toHaveBeenCalledTimes(2)
+    expect(result.failedAccounts).toBe(0)
+    expect(result.locations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ state: 'Lagos', budgetDeferred: true }),
+        expect.objectContaining({
+          state: 'Abuja',
+          budgetDeferred: false,
+          errors: 0,
+        }),
+      ]),
+    )
+  })
+
+  it('skips AI extraction for explicit public property context', async () => {
+    const s = setup()
+    Object.assign(s.prisma.buyer_finder_posts, {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({
+          id: 2,
+          caption: '4-bedroom duplex in Lagos',
+          account: { source: 'public', states: ['Lagos'] },
+        }),
+    })
+    await (s.service as any).enrichPostContext(2)
+    expect(s.ai.generate).not.toHaveBeenCalled()
+    expect(s.prisma.buyer_finder_posts.update).toHaveBeenCalledWith({
+      where: { id: 2 },
+      data: {
+        property_type: '4-bedroom duplex',
+        specific_location: 'Lagos',
+        context_status: 'ready',
+      },
+    })
   })
 
   it('saves and queues every distinct buyer while retaining seller IDs as filtered', async () => {
@@ -403,6 +462,7 @@ describe('public ingestion credit protection', () => {
       expect.any(String),
       expect.objectContaining({ searchType: 'posts', resultsLimit: 15 }),
       15,
+      { state: 'Lagos', stateCount: 1, kind: 'discovery' },
     )
   })
 })

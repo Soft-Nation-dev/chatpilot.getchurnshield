@@ -111,6 +111,52 @@ describe('BuyerFinderService', () => {
     })
   })
 
+  it('exposes only bounded public coverage for the company target states', async () => {
+    const service = new BuyerFinderService(
+      {
+        buyer_finder_allocations: { count: jest.fn().mockResolvedValue(0) },
+      } as any,
+      {} as any,
+      {
+        getJob: jest.fn().mockResolvedValue({
+          getState: async () => 'completed',
+          opts: {},
+          returnvalue: {
+            locations: [
+              {
+                state: 'Lagos',
+                posts: 12,
+                comments: 25,
+                budgetDeferred: true,
+                privatePayload: 'secret',
+              },
+              { state: 'Abuja', posts: 99, comments: 99 },
+            ],
+          },
+        }),
+      } as any,
+    )
+    jest.spyOn(service, 'getSettings').mockResolvedValue({
+      manual_scan_job_id: 'job',
+      manual_scan_requested_at: new Date(),
+      target_states: ['Lagos'],
+      sources: {},
+    } as any)
+    const result = await service.status(7)
+    expect(result.scan).toMatchObject({ stage: 'limited', active: false })
+    expect(result.scan?.locations).toEqual([
+      {
+        state: 'Lagos',
+        posts: 12,
+        comments: 25,
+        cached: false,
+        budget_deferred: true,
+        errors: 0,
+      },
+    ])
+    expect(JSON.stringify(result)).not.toContain('secret')
+  })
+
   it('returns multiple saved buyers again after reload and hides legacy seller results', async () => {
     const row = (id: number, text: string) => ({
       id,

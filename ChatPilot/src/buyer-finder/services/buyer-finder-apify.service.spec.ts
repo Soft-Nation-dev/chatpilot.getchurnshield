@@ -8,10 +8,11 @@ const waitForFinish = jest.fn()
 const listItems = jest.fn()
 const getUser = jest.fn()
 const getLimits = jest.fn()
+const getRun = jest.fn()
 jest.mock('apify-client', () => ({
   ApifyClient: jest.fn().mockImplementation(() => ({
     actor: () => ({ start }),
-    run: () => ({ waitForFinish }),
+    run: () => ({ waitForFinish, get: getRun }),
     dataset: () => ({ listItems }),
     user: () => ({ get: getUser, limits: getLimits }),
   })),
@@ -21,6 +22,7 @@ describe('Buyer Finder paid public runs', () => {
   const originalEnv = { ...process.env }
   let requests: any
   let service: BuyerFinderApifyService
+  let ledger: any[]
   beforeEach(() => {
     jest.clearAllMocks()
     Object.assign(process.env, {
@@ -34,8 +36,15 @@ describe('Buyer Finder paid public runs', () => {
       BUYER_FINDER_APIFY_ALLOW_PAID: 'false',
     })
     const row = { id: 1, remote_run_id: null, item_limit: 150 }
+    ledger = []
     requests = {
       findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest
+        .fn()
+        .mockImplementation(async ({ where }) =>
+          where.cost_settled_at === null ? [] : ledger,
+        ),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       aggregate: jest
         .fn()
         .mockResolvedValue({ _sum: { reserved_usd_cents: 0 } }),
@@ -52,6 +61,7 @@ describe('Buyer Finder paid public runs', () => {
       $transaction: (fn: any) => fn(tx),
     } as any)
     start.mockResolvedValue({ id: 'remote-1', defaultDatasetId: 'dataset-1' })
+    getRun.mockResolvedValue({ status: 'RUNNING' })
     waitForFinish.mockResolvedValue({
       status: 'SUCCEEDED',
       defaultDatasetId: 'dataset-1',
@@ -80,6 +90,19 @@ describe('Buyer Finder paid public runs', () => {
       { resultsLimit: 150 },
       150,
     )
+  const entry = (
+    reserved: number,
+    charged: number | null = null,
+    state = 'Lagos',
+    kind = 'comments',
+  ) => ({
+    reserved_usd_cents: reserved,
+    charged_usd_cents: charged,
+    created_at: new Date(),
+    budget_day: new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z'),
+    budget_state: state,
+    request_kind: kind,
+  })
 
   it('does not start paid work without a budget or enabled switch', async () => {
     process.env.BUYER_FINDER_APIFY_DAILY_BUDGET_USD = '0'
@@ -103,7 +126,7 @@ describe('Buyer Finder paid public runs', () => {
     })
   })
   it('blocks starts when the daily reservation allowance is exhausted', async () => {
-    requests.aggregate.mockResolvedValue({ _sum: { reserved_usd_cents: 195 } })
+    ledger = [entry(195)]
     await expect(run()).rejects.toThrow('daily budget')
     expect(start).not.toHaveBeenCalled()
   })
@@ -116,7 +139,7 @@ describe('Buyer Finder paid public runs', () => {
     expect(start).not.toHaveBeenCalled()
   })
   it('blocks monthly exhaustion even when daily allowance remains', async () => {
-    requests.aggregate.mockResolvedValue({ _sum: { reserved_usd_cents: 400 } })
+    ledger = [entry(400)]
     await expect(run()).rejects.toThrow('monthly reservation')
     expect(start).not.toHaveBeenCalled()
   })
@@ -189,6 +212,80 @@ describe('Buyer Finder paid public runs', () => {
       service.run('job-1', 'other/private-scraper', {}, 10),
     ).rejects.toThrow('approved')
     expect(start).not.toHaveBeenCalled()
+  })
+
+  it('reconciles stable billed costs without starting an Actor', async () => {
+    requests.findMany.mockResolvedValue([{ id: 10, remote_run_id: 'finished' }])
+    getRun.mockResolvedValue({
+      status: 'SUCCEEDED',
+      finishedAt: new Date(Date.now() - 30000),
+      usageTotalUsd: 0.0123,
+    })
+    expect(await service.reconcile()).toEqual({ checked: 1, settled: 1 })
+    expect(requests.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ charged_usd_cents: 2 }),
+      }),
+    )
+    expect(start).not.toHaveBeenCalled()
+  })
+  it('retains reservations if billing is preliminary, missing or unavailable', async () => {
+    requests.findMany.mockResolvedValue([{ id: 10, remote_run_id: 'finished' }])
+    getRun.mockResolvedValue({
+      status: 'SUCCEEDED',
+      finishedAt: new Date(),
+      usageTotalUsd: 0,
+    })
+    expect((await service.reconcile()).settled).toBe(0)
+    getRun.mockRejectedValue(new Error('unavailable'))
+    expect((await service.reconcile()).settled).toBe(0)
+    expect(requests.updateMany).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+  })
+  it('uses confirmed charges rather than full old reservations for new work', async () => {
+    process.env.BUYER_FINDER_APIFY_DAILY_BUDGET_USD = '0.20'
+    ledger = [entry(10, 1), entry(10, 1)]
+    await run()
+    expect(start).toHaveBeenCalledTimes(1)
+  })
+  it('protects other states and reserves most of each share for comments', async () => {
+    process.env.BUYER_FINDER_APIFY_DAILY_BUDGET_USD = '0.50'
+    await service.run('lagos-search', 'apify/facebook-search-scraper', {}, 24, {
+      state: 'Lagos',
+      stateCount: 4,
+      kind: 'discovery',
+    })
+    expect(start).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ maxTotalChargeUsd: 0.04 }),
+    )
+    ledger = [entry(4, 4, 'Lagos', 'discovery')]
+    await expect(
+      service.run(
+        'more-lagos-search',
+        'apify/facebook-search-scraper',
+        {},
+        24,
+        { state: 'Lagos', stateCount: 4, kind: 'discovery' },
+      ),
+    ).rejects.toThrow('Location budget')
+    await service.run('abuja-search', 'apify/facebook-search-scraper', {}, 24, {
+      state: 'Abuja',
+      stateCount: 4,
+      kind: 'discovery',
+    })
+    expect(start).toHaveBeenCalledTimes(2)
+    await service.run(
+      'lagos-comments',
+      'apify/facebook-comments-scraper',
+      {},
+      15,
+      { state: 'Lagos', stateCount: 4, kind: 'comments' },
+    )
+    expect(start).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ maxTotalChargeUsd: 0.04 }),
+    )
   })
 })
 

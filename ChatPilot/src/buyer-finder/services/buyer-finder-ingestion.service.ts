@@ -22,8 +22,15 @@ import {
 } from '../buyer-finder-policy'
 import {
   BuyerFinderApifyService,
+  BuyerFinderBudgetDeferredError,
   publicSourceUrl,
 } from './buyer-finder-apify.service'
+import {
+  citySearchTerms,
+  publicPostScore,
+  selectPublicPosts,
+  sourceYieldScore,
+} from '../buyer-finder-planner'
 
 type JsonRow = Record<string, any>
 
@@ -101,7 +108,7 @@ export class BuyerFinderIngestionService {
     publicFallback: boolean
   }> {
     const settings = await this.prisma.buyer_finder_settings.findMany({
-      where: { enabled: true },
+      where: { enabled: true, company: { account_status: 'active' } },
       select: {
         id: true,
         company_id: true,
@@ -176,9 +183,18 @@ export class BuyerFinderIngestionService {
     backfilledAccounts: number
     revisitedPosts: number
     failedAccounts?: number
+    locations?: Array<{
+      state: string
+      posts: number
+      comments: number
+      enquiries: number
+      cached: boolean
+      budgetDeferred: boolean
+      errors: number
+    }>
   }> {
     const settings = await this.prisma.buyer_finder_settings.findMany({
-      where: { enabled: true },
+      where: { enabled: true, company: { account_status: 'active' } },
       select: {
         id: true,
         company_id: true,
@@ -276,26 +292,112 @@ export class BuyerFinderIngestionService {
     let revisitedPosts = 0
     let failedAccounts = 0
     const now = new Date()
+    const coverage = new Map(
+      states.map(state => [
+        state,
+        {
+          state,
+          posts: 0,
+          comments: 0,
+          enquiries: 0,
+          cached: false,
+          budgetDeferred: false,
+          errors: 0,
+        },
+      ]),
+    )
+    const sourceYields = new Map<number, { comments: number; buyers: number }>()
+    const authorYields = new Map<string, { comments: number; buyers: number }>()
+    if (accounts.some(a => a.source === 'public')) {
+      const yields = await this.prisma.$queryRaw<
+        Array<{
+          account_id: number
+          author_key: string | null
+          comments: bigint
+          buyers: bigint
+        }>
+      >`
+        SELECT p.account_id, COALESCE(p.raw_payload->'user'->>'id', p.raw_payload->'author'->>'id', p.raw_payload->'owner'->>'id') AS author_key, COUNT(c.id) AS comments,
+          COUNT(c.id) FILTER (WHERE b.is_high_intent = true AND b.status = 'qualified') AS buyers
+        FROM buyer_finder_comments c
+        JOIN buyer_finder_posts p ON p.id = c.post_id
+        JOIN buyer_finder_accounts a ON a.id = p.account_id AND a.source = 'public'
+        LEFT JOIN buyer_finder_candidates b ON b.comment_id = c.id
+        WHERE c.created_at >= NOW() - INTERVAL '30 days'
+        GROUP BY p.account_id, author_key`
+      for (const row of yields) {
+        const previous = sourceYields.get(row.account_id) || {
+          comments: 0,
+          buyers: 0,
+        }
+        sourceYields.set(row.account_id, {
+          comments: previous.comments + Number(row.comments),
+          buyers: previous.buyers + Number(row.buyers),
+        })
+        if (row.author_key) {
+          const previous = authorYields.get(row.author_key) || {
+            comments: 0,
+            buyers: 0,
+          }
+          authorYields.set(row.author_key, {
+            comments: previous.comments + Number(row.comments),
+            buyers: previous.buyers + Number(row.buyers),
+          })
+        }
+      }
+    }
     // Stable daily rotation is shared by all subscribers, so varying discovery
     // does not multiply requests when a second company clicks Scan now.
     accounts.sort((a, b) => {
+      const yieldFor = (account: typeof a) =>
+        authorYields.get(account.external_id) || sourceYields.get(account.id)
+      const explorationDay =
+        Math.floor(publicCollectionTimestamp(jobKey) / DAY_MS) % 4 === 0
       const priority = (account: typeof a) =>
         account.source === 'connected_social'
           ? 0
           : account.account_type === 'city_search'
-            ? 1
-            : account.account_type === 'page_discovery'
-              ? 3
+            ? explorationDay
+              ? 1
               : 2
+            : account.account_type === 'page_discovery'
+              ? 4
+              : sourceYieldScore(yieldFor(account)) > 0.08
+                ? 1
+                : 3
       const difference = priority(a) - priority(b)
       if (difference) return difference
+      // One in four sources gets an exploration slot; otherwise prefer measured yield.
+      if (
+        a.source === 'public' &&
+        b.source === 'public' &&
+        a.account_type !== 'city_search' &&
+        b.account_type !== 'city_search'
+      ) {
+        const day = Math.floor(publicCollectionTimestamp(jobKey) / DAY_MS)
+        const exploring = (id: number) => ((id + day) % 4 === 0 ? 1 : 0)
+        const difference =
+          exploring(b.id) - exploring(a.id) ||
+          sourceYieldScore(yieldFor(b)) - sourceYieldScore(yieldFor(a))
+        if (difference) return difference
+      }
       const rank = (id: number) =>
         createHash('sha256')
           .update(sharedPublicScope('rotation', String(id), jobKey))
           .digest('hex')
       return rank(a.id).localeCompare(rank(b.id))
     })
-    for (const account of accounts) {
+    for (const persistedAccount of accounts) {
+      const budgetState =
+        states.find(state => persistedAccount.states.includes(state)) ||
+        persistedAccount.states[0]
+      const account = {
+        ...persistedAccount,
+        budgetState,
+        publicStateCount: states.length,
+      }
+      const location =
+        account.source === 'public' ? coverage.get(budgetState) : undefined
       try {
         // A retry finishing tomorrow must not mark tomorrow's collection done.
         const checkpoint =
@@ -319,7 +421,7 @@ export class BuyerFinderIngestionService {
               )
           )
             continue
-          await this.discoverFacebook(account.states[0], jobKey)
+          await this.discoverFacebook(account.states[0], jobKey, states.length)
           await this.prisma.buyer_finder_accounts.update({
             where: { id: account.id },
             data: { last_scanned_at: checkpoint },
@@ -348,8 +450,10 @@ export class BuyerFinderIngestionService {
               '',
               `buyer-finder-manual-${Math.floor(account.last_scanned_at.getTime() / 300_000)}`,
             )
-        )
+        ) {
+          if (location) location.cached = true
           continue
+        }
         const plan = this.postFetchPlan(account, now)
         const fetched = await this.fetchPosts(account, plan, jobKey)
         const minComments = account.company_id
@@ -424,6 +528,7 @@ export class BuyerFinderIngestionService {
           // A public scan must never take ownership of a connected-source post.
           if (post.account_id !== account.id) continue
           posts += 1
+          if (location) location.posts += 1
           if (
             normalized.commentCount >=
             (account.source === 'public' ? 1 : minComments)
@@ -469,7 +574,16 @@ export class BuyerFinderIngestionService {
         }
 
         let commentsComplete = true
-        for (const { post, rawExternalId } of commentTargets.values()) {
+        const targets =
+          account.source === 'public'
+            ? selectPublicPosts(
+                [...commentTargets.values()],
+                account.states,
+                now,
+                this.limit('BUYER_FINDER_PUBLIC_COMMENT_POSTS_PER_SOURCE', 5),
+              )
+            : [...commentTargets.values()]
+        for (const { post, rawExternalId } of targets) {
           const comments = await this.fetchComments(
             account,
             {
@@ -486,12 +600,14 @@ export class BuyerFinderIngestionService {
               post.external_id,
             )
             if (!value) continue
+            if (location) location.comments += 1
             const eligible = reviewBuyerComment({
               comment_text: value.text,
               author_bio: value.authorBio,
               author_external_id: value.authorExternalId,
               post: { ...post, account },
             }).eligible
+            if (eligible && location) location.enquiries += 1
             const saved = await this.prisma.buyer_finder_comments.upsert({
               where: {
                 platform_external_id: {
@@ -568,14 +684,22 @@ export class BuyerFinderIngestionService {
         } else {
           failedAccounts += 1
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof BuyerFinderBudgetDeferredError) {
+          if (location) location.budgetDeferred = true
+          continue
+        }
+        if (location) location.errors += 1
         failedAccounts += 1
         this.logger.warn(
           `Buyer Finder account ${account.id} scan incomplete; checkpoint retained for retry`,
         )
       }
     }
-    if (!failedAccounts)
+    if (
+      !failedAccounts &&
+      ![...coverage.values()].some(row => row.budgetDeferred)
+    )
       await this.prisma.buyer_finder_settings.updateMany({
         where: { id: { in: settings.map(row => row.id) } },
         data: { last_scan_at: new Date() },
@@ -587,6 +711,7 @@ export class BuyerFinderIngestionService {
       backfilledAccounts,
       revisitedPosts,
       failedAccounts,
+      locations: [...coverage.values()],
     }
   }
 
@@ -639,7 +764,11 @@ export class BuyerFinderIngestionService {
     return saved
   }
 
-  private async discoverFacebook(state: string, jobKey: string) {
+  private async discoverFacebook(
+    state: string,
+    jobKey: string,
+    stateCount = 1,
+  ) {
     const categories = [citySearchTerm(state, jobKey)]
     const limit = this.limit('BUYER_FINDER_MAX_ACCOUNTS_PER_STATE', 15)
     const rows = await this.apify.run<JsonRow>(
@@ -652,6 +781,7 @@ export class BuyerFinderIngestionService {
         resultsLimit: limit,
       },
       limit,
+      { state, stateCount, kind: 'discovery' },
     )
     let saved = 0
     for (const row of rows) {
@@ -758,7 +888,7 @@ export class BuyerFinderIngestionService {
       return {
         backfill: false,
         since: new Date(now.getTime() - PUBLIC_POST_MAX_AGE_MS),
-        limit: this.limit('BUYER_FINDER_PUBLIC_POST_LIMIT', 15),
+        limit: this.limit('BUYER_FINDER_PUBLIC_POST_LIMIT', 24),
       }
     const backfill = !account.backfill_completed_at
     if (backfill) {
@@ -799,12 +929,13 @@ export class BuyerFinderIngestionService {
         sharedPublicScope('city-posts', state, jobKey),
         scraperConfig.apify.fbSearchActor,
         {
-          categories: [citySearchTerm(state, jobKey)],
+          categories: citySearchTerms(state, jobKey),
           locations: [`${citySearchName(state)}, Nigeria`],
           searchType: 'posts',
           resultsLimit: plan.limit,
         },
         plan.limit,
+        { state, stateCount: account.publicStateCount || 1, kind: 'discovery' },
       )
       for (const row of rows) {
         const rawUrl = this.string(row.url, row.postUrl)
@@ -828,6 +959,34 @@ export class BuyerFinderIngestionService {
               type: 'public_group',
             },
           })
+        // Reuse search metadata to remember productive pages without paying
+        // for a separate page-discovery Actor. Connected ownership is preserved.
+        const owner = row.user || row.author || {}
+        const normalized = this.normalizePost(row, 'facebook', plan.since)
+        if (
+          !group &&
+          /^\d+$/.test(String(owner.id || '')) &&
+          normalized &&
+          normalized.commentCount >= 3 &&
+          publicPostScore(
+            {
+              caption: normalized.caption,
+              published_at: normalized.publishedAt,
+              comment_count: normalized.commentCount,
+            },
+            [state],
+            new Date(),
+          ) >= 0
+        ) {
+          await this.saveAccount({
+            platform: 'facebook',
+            externalId: String(owner.id),
+            url: `https://www.facebook.com/${owner.id}/`,
+            state,
+            followers: 0,
+            row: { name: owner.name, type: 'page' },
+          })
+        }
       }
       return {
         rows: rows.filter(
@@ -852,6 +1011,11 @@ export class BuyerFinderIngestionService {
           skipPinnedPosts: true,
         },
         plan.limit,
+        {
+          state: account.budgetState || account.states[0],
+          stateCount: account.publicStateCount || 1,
+          kind: 'discovery',
+        },
       )
       return { rows, succeeded: true }
     }
@@ -869,6 +1033,11 @@ export class BuyerFinderIngestionService {
           : {}),
       },
       plan.limit,
+      {
+        state: account.budgetState || account.states[0],
+        stateCount: account.publicStateCount || 1,
+        kind: 'discovery',
+      },
     )
     return { rows, succeeded: true }
   }
@@ -883,7 +1052,7 @@ export class BuyerFinderIngestionService {
     }
     const sourceUrl = publicSourceUrl(post.url, account.platform)
     if (!sourceUrl) throw new Error('Unsupported public post URL')
-    const limit = this.limit('BUYER_FINDER_MAX_COMMENTS_PER_POST', 50)
+    const limit = this.limit('BUYER_FINDER_MAX_COMMENTS_PER_POST', 15)
     if (account.platform === 'instagram') {
       return this.apify
         .run<JsonRow>(
@@ -900,6 +1069,11 @@ export class BuyerFinderIngestionService {
             resultsLimit: limit,
           },
           limit,
+          {
+            state: account.budgetState || account.states[0],
+            stateCount: account.publicStateCount || 1,
+            kind: 'comments',
+          },
         )
         .then(rows => ({ rows, succeeded: true }))
     }
@@ -916,9 +1090,14 @@ export class BuyerFinderIngestionService {
           startUrls: [{ url: sourceUrl }],
           resultsLimit: limit,
           viewOption: 'RECENT_ACTIVITY',
-          includeNestedComments: false,
+          includeNestedComments: true,
         },
         limit,
+        {
+          state: account.budgetState || account.states[0],
+          stateCount: account.publicStateCount || 1,
+          kind: 'comments',
+        },
       )
       .then(rows => ({ rows, succeeded: true }))
   }
@@ -1069,6 +1248,19 @@ export class BuyerFinderIngestionService {
     )
     let propertyType = propertyMatch?.[0] || null
     let location = fallbackState
+    if (post.account?.source === 'public') {
+      // The classifier already receives the caption. Avoid a second model call
+      // just to restate explicit property/location context on public posts.
+      await this.prisma.buyer_finder_posts.update({
+        where: { id: post.id },
+        data: {
+          property_type: propertyType,
+          specific_location: location,
+          context_status: 'ready',
+        },
+      })
+      return
+    }
     try {
       const result = await this.aiRouting.generate({
         workload: AiWorkload.BuyerFinder,

@@ -238,6 +238,37 @@ https://apify.com/apify/facebook-search-scraper/input-schema.
 
 ## Buyer-only classification and saved results
 
+### Credit-conscious reach (December 2026)
+
+- A shared daily city search now rotates three broad/category/neighbourhood
+  phrases, with a total retained cap of 24 posts. Provider item and dollar caps
+  remain authoritative; those figures are ceilings, not promised results.
+- Public posts are ranked by relevance, explicit location, age and bounded
+  engagement. Samples span different sellers and avoid duplicate listing text.
+  Up to five selected posts per source receive at most 15 comments each, including
+  replies. Comment IDs, once-only public scans and the 48-hour rule remain intact.
+- Thirty-day qualified-buyer yield prioritises productive sources, with periodic
+  exploration. Public search metadata also seeds page sources without a separate
+  page-discovery charge. Context extraction uses explicit text instead of an
+  extra LLM call; buyer qualification still uses the model and fails closed.
+- The daily budget is divided across all enabled target states. At most 35% of
+  each state's share goes to discovery; the remainder is protected for comments.
+  Individual runs can use smaller caps than the configured per-run maximum.
+  Unused state shares are deliberately not borrowed by another city.
+- Original reservations remain auditable. A separate confirmed-charge field is
+  populated only from an authenticated, fresh terminal-run GET at least 15 seconds
+  after completion. Charges round up to cents; unavailable/preliminary costs keep
+  the full reservation. Reconciliation never starts Actors. Concurrent reservations
+  still use the database advisory lock and account-wide usage guard.
+- Compact location feedback shows posts/comments checked, reused scans and budget
+  deferral. These are public collection counts, not guaranteed buyers or another
+  company's private leads. Only the customer's target states are exposed.
+- No paid plan activation, higher credit cap, scheduled public scraping or
+  automatic outreach is enabled by this release. Automated tests use mocks.
+
+Migration: `20261231120000_buyer_finder_budget_optimisation` (additive ledger fields).
+Provider cost semantics: https://docs.apify.com/api/v2/actor-run-get.
+
 - Comments from the actual post author (including virtual city-search sources),
   copied listing captions and explicit seller advertisements are filtered before
   AI. Their comment IDs and original text stay saved for audit and deduplication.

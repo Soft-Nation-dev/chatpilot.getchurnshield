@@ -63,13 +63,25 @@ export class BuyerFinderProcessor extends WorkerHost {
       }
       await job.updateProgress({ stage: 'scanning' })
       const result = await this.ingestion.scan(String(job.id))
-      await job.updateProgress({ stage: 'qualifying' })
+      await job.updateProgress({
+        stage: 'qualifying',
+        locations: result.locations || [],
+      })
       let qualificationFailed = false
-      const commentIds: number[] = [...new Set<number>([
-        ...(manual && Array.isArray(job.data?.commentIds) ? job.data.commentIds : []),
-        ...result.commentIds,
-      ])]
-      if (manual) await job.updateData({ ...job.data, commentIds })
+      const commentIds: number[] = [
+        ...new Set<number>([
+          ...(manual && Array.isArray(job.data?.commentIds)
+            ? job.data.commentIds
+            : []),
+          ...result.commentIds,
+        ]),
+      ]
+      if (manual)
+        await job.updateData({
+          ...job.data,
+          commentIds,
+          ...(result.locations ? { locations: result.locations } : {}),
+        })
       for (const commentId of commentIds) {
         // Manual completion includes qualification/allocation, not just scraping.
         // Classification is idempotent and pending comments survive retries.

@@ -203,6 +203,7 @@ export class BuyerFinderService {
     settings: {
       manual_scan_job_id?: string | null
       manual_scan_requested_at?: Date | null
+      target_states?: string[]
     },
   ) {
     if (!settings.manual_scan_job_id || !settings.manual_scan_requested_at)
@@ -240,8 +241,37 @@ export class BuyerFinderService {
         },
       },
     })
+    const rawLocations =
+      job?.returnvalue?.locations ||
+      (job?.progress as any)?.locations ||
+      job?.data?.locations
+    const count = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value)
+        ? Math.max(0, Math.min(100000, Math.floor(value)))
+        : 0
+    const locations = Array.isArray(rawLocations)
+      ? rawLocations
+          .filter(
+            row =>
+              row &&
+              typeof row.state === 'string' &&
+              settings.target_states?.includes(row.state),
+          )
+          .slice(0, 37)
+          .map(row => ({
+            state: row.state,
+            posts: count(row.posts),
+            comments: count(row.comments),
+            cached: row.cached === true,
+            budget_deferred: row.budgetDeferred === true,
+            errors: count(row.errors),
+          }))
+      : []
     return {
-      stage,
+      stage:
+        stage === 'completed' && locations.some(row => row.budget_deferred)
+          ? 'limited'
+          : stage,
       active: !['completed', 'failed', 'paused', 'unavailable'].includes(stage),
       requested_at: settings.manual_scan_requested_at,
       finished_at: job?.finishedOn ? new Date(job.finishedOn) : null,
@@ -253,6 +283,7 @@ export class BuyerFinderService {
         : 0,
       max_attempts: Number(job?.opts.attempts) || 3,
       new_opportunities: opportunities,
+      locations,
     }
   }
 

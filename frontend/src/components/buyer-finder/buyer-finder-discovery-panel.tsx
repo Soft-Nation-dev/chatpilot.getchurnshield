@@ -264,6 +264,7 @@ export function BuyerFinderDiscoveryPanel() {
     qualifying: 'Checking buying intent and matching opportunities',
     retrying: 'Waiting for an automatic retry',
     completed: 'Scan completed',
+    limited: 'Scan finished — some sources deferred by budget',
     failed: 'Scan incomplete — needs attention',
     paused: 'Scan paused by the administrator',
     unavailable: 'Previous scan tracking expired or was cleared',
@@ -383,6 +384,19 @@ export function BuyerFinderDiscoveryPanel() {
               ))}
             </ol>
             <p className="text-sm text-slate-700">{scan.new_opportunities} new opportunit{scan.new_opportunities === 1 ? 'y' : 'ies'} added to your company during this scan window.</p>
+            {!!scan.locations?.length && (
+              <ul className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Public search coverage">
+                {scan.locations.map(location => (
+                  <li key={location.state} className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600">
+                    <span className="font-medium text-slate-800">{location.state === 'Rivers' ? 'Port Harcourt / Rivers' : location.state}</span>
+                    {' · '}{location.posts} posts · {location.comments} comments checked
+                    {location.cached && <span> · Saved scan reused</span>}
+                    {location.budget_deferred && <span className="block text-amber-700">Budget reached · Remaining sources deferred</span>}
+                    {location.errors > 0 && <span className="block text-amber-700">Some sources need attention</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
             {scan.active && <p className="text-xs text-slate-500">Progress and results update automatically. Shared scans avoid duplicate credit use; timing depends on source availability.</p>}
             {scan.stage === 'completed' && !scan.new_opportunities && <p className="text-xs text-slate-600">No new matches were allocated to your company. Enquiries may already be saved or may not meet your targeting and intent criteria. This does not mean there are no buyers.</p>}
             {scan.stage === 'failed' && <p className="text-xs text-amber-700">Automatic retries have finished. Some work could not complete; any matches already found are kept below. Ask an administrator to check source access and the Apify allowance before trying again.</p>}

@@ -4,6 +4,14 @@ import { ApifyClient } from 'apify-client'
 import { PrismaService } from '../../prisma/prisma.service'
 import { buyerFinderPublicDiscoveryEnabled } from '../buyer-finder.constants'
 import { publicGroupId } from '../buyer-finder-policy'
+import { budgetUsed, settledChargeCents } from '../buyer-finder-planner'
+
+export class BuyerFinderBudgetDeferredError extends Error {}
+export type PublicRunBudget = {
+  state: string
+  stateCount: number
+  kind: 'discovery' | 'comments'
+}
 
 export function apifyBudgetCents(key: string, fallback = 0): number {
   const value = Number(process.env[key] ?? fallback)
@@ -54,6 +62,7 @@ export class BuyerFinderApifyService {
     actorId: string,
     input: Record<string, unknown>,
     itemLimit: number,
+    budget?: PublicRunBudget,
   ): Promise<T[]> {
     if (!buyerFinderPublicDiscoveryEnabled())
       throw new Error('Public discovery is disabled')
@@ -94,6 +103,7 @@ export class BuyerFinderApifyService {
     const day = new Date(
       `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
     )
+    await this.reconcile()
     // Read-only account checks; free-only mode never upgrades a plan or raises
     // provider billing limits. Use the actual Apify cycle, not calendar months.
     const [user, limits] = await Promise.all([
@@ -142,28 +152,97 @@ export class BuyerFinderApifyService {
         where: { request_key: requestKey },
       })
       if (existing) return { row: existing, fresh: false }
-      if (providerUsed * 100 + perRun > Math.min(monthly, providerCap * 100))
-        throw new Error('Apify monthly credit allowance reached')
-      const cycleTotal = await tx.buyer_finder_apify_requests.aggregate({
-        where: { created_at: { gte: cycleStart, lt: cycleEnd } },
-        _sum: { reserved_usd_cents: true },
+      if (
+        providerUsed * 100 + (budget ? 1 : perRun) >
+        Math.min(monthly, providerCap * 100)
+      )
+        throw new BuyerFinderBudgetDeferredError(
+          'Apify monthly credit allowance reached',
+        )
+      const ledger = await tx.buyer_finder_apify_requests.findMany({
+        where: {
+          OR: [
+            { created_at: { gte: cycleStart, lt: cycleEnd } },
+            { budget_day: day },
+          ],
+        },
+        select: {
+          reserved_usd_cents: true,
+          charged_usd_cents: true,
+          created_at: true,
+          budget_day: true,
+          budget_state: true,
+          request_kind: true,
+        },
       })
-      if ((cycleTotal._sum.reserved_usd_cents || 0) + perRun > monthly)
-        throw new Error('Apify monthly reservation allowance reached')
-      const total = await tx.buyer_finder_apify_requests.aggregate({
-        where: { budget_day: day },
-        _sum: { reserved_usd_cents: true },
-      })
-      if ((total._sum.reserved_usd_cents || 0) + perRun > daily)
-        throw new Error(
+      const cycleUsed = ledger
+        .filter(r => r.created_at >= cycleStart && r.created_at < cycleEnd)
+        .reduce((sum, r) => sum + budgetUsed(r), 0)
+      const unsettled = ledger
+        .filter(
+          r =>
+            r.created_at >= cycleStart &&
+            r.created_at < cycleEnd &&
+            r.charged_usd_cents === null,
+        )
+        .reduce((sum, r) => sum + r.reserved_usd_cents, 0)
+      const providerRemaining = Math.floor(
+        Math.min(monthly, providerCap * 100) - providerUsed * 100 - unsettled,
+      )
+      const today = ledger.filter(r => r.budget_day.getTime() === day.getTime())
+      const dayUsed = today.reduce((sum, r) => sum + budgetUsed(r), 0)
+      let reserve = perRun
+      if (budget) {
+        if (
+          !budget.state ||
+          !Number.isInteger(budget.stateCount) ||
+          budget.stateCount < 1
+        )
+          throw new Error('Invalid location budget')
+        const share = Math.floor(daily / budget.stateCount)
+        const stateRows = today.filter(r => r.budget_state === budget.state)
+        const stateUsed = stateRows.reduce((sum, r) => sum + budgetUsed(r), 0)
+        const discoveryUsed = stateRows
+          .filter(r => r.request_kind === 'discovery')
+          .reduce((sum, r) => sum + budgetUsed(r), 0)
+        // Protect most of each location's allowance for comments, not more pages.
+        const kindRemaining =
+          budget.kind === 'discovery'
+            ? Math.floor(share * 0.35) - discoveryUsed
+            : Math.max(1, Math.ceil(share * 0.325))
+        reserve = Math.min(
+          perRun,
+          share - stateUsed,
+          kindRemaining,
+          daily - dayUsed,
+          monthly - cycleUsed,
+          providerRemaining,
+        )
+        if (reserve < 1)
+          throw new BuyerFinderBudgetDeferredError(
+            'Location budget reached; saved work retained',
+          )
+      }
+      if (cycleUsed + reserve > monthly)
+        throw new BuyerFinderBudgetDeferredError(
+          'Apify monthly reservation allowance reached',
+        )
+      if (dayUsed + reserve > daily)
+        throw new BuyerFinderBudgetDeferredError(
           'Apify daily budget reached; try a new scan after the UTC day resets',
+        )
+      if (reserve > providerRemaining)
+        throw new BuyerFinderBudgetDeferredError(
+          'Apify monthly credit allowance reserved by unfinished runs',
         )
       const row = await tx.buyer_finder_apify_requests.create({
         data: {
           request_key: requestKey,
           actor_id: actorId,
           status: 'starting',
-          reserved_usd_cents: perRun,
+          reserved_usd_cents: reserve,
+          budget_state: budget?.state || null,
+          request_kind: budget?.kind || null,
           item_limit: itemLimit,
           budget_day: day,
         },
@@ -176,7 +255,7 @@ export class BuyerFinderApifyService {
         const run = await client.actor(actorId).start(input, {
           timeout: 600,
           maxItems: itemLimit,
-          maxTotalChargeUsd: perRun / 100,
+          maxTotalChargeUsd: row.reserved_usd_cents / 100,
           restartOnError: false,
         })
         row = await this.prisma.buyer_finder_apify_requests.update({
@@ -241,5 +320,49 @@ export class BuyerFinderApifyService {
       if (!page.items.length || items.length >= page.total) break
     }
     return items.slice(0, row.item_limit)
+  }
+
+  // Read-only provider calls only: never start another Actor during reconciliation.
+  async reconcile(
+    client = new ApifyClient({
+      token: process.env.APIFY_TOKEN,
+      maxRetries: 0,
+      timeoutSecs: 20,
+    }),
+  ) {
+    const rows = await this.prisma.buyer_finder_apify_requests.findMany({
+      where: {
+        cost_settled_at: null,
+        remote_run_id: { not: null },
+        created_at: { gte: new Date(Date.now() - 45 * 86400000) },
+      },
+      orderBy: { updated_at: 'asc' },
+      take: 20,
+      select: { id: true, remote_run_id: true },
+    })
+    let settled = 0
+    const deadline = Date.now() + 10000
+    for (const row of rows) {
+      if (Date.now() > deadline) break
+      try {
+        const run = await client.run(row.remote_run_id!).get()
+        const charged = settledChargeCents(run)
+        if (charged === null) continue
+        const result = await this.prisma.buyer_finder_apify_requests.updateMany(
+          {
+            where: {
+              id: row.id,
+              remote_run_id: row.remote_run_id,
+              cost_settled_at: null,
+            },
+            data: { charged_usd_cents: charged, cost_settled_at: new Date() },
+          },
+        )
+        settled += result.count
+      } catch {
+        /* Unknown billing keeps its full reservation. */
+      }
+    }
+    return { checked: rows.length, settled }
   }
 }
