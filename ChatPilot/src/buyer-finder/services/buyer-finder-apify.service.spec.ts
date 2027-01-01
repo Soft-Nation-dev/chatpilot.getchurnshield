@@ -248,44 +248,78 @@ describe('Buyer Finder paid public runs', () => {
     await run()
     expect(start).toHaveBeenCalledTimes(1)
   })
-  it('protects other states and reserves most of each share for comments', async () => {
+  it('gives searches and comments the full request allowance without location quotas', async () => {
     process.env.BUYER_FINDER_APIFY_DAILY_BUDGET_USD = '0.50'
     await service.run('lagos-search', 'apify/facebook-search-scraper', {}, 24, {
       state: 'Lagos',
-      stateCount: 4,
       kind: 'discovery',
     })
     expect(start).toHaveBeenLastCalledWith(
       expect.anything(),
-      expect.objectContaining({ maxTotalChargeUsd: 0.04 }),
+      expect.objectContaining({ maxTotalChargeUsd: 0.1 }),
     )
     ledger = [entry(4, 4, 'Lagos', 'discovery')]
-    await expect(
-      service.run(
-        'more-lagos-search',
-        'apify/facebook-search-scraper',
-        {},
-        24,
-        { state: 'Lagos', stateCount: 4, kind: 'discovery' },
-      ),
-    ).rejects.toThrow('Location budget')
+    await service.run(
+      'more-lagos-search',
+      'apify/facebook-search-scraper',
+      {},
+      24,
+      { state: 'Lagos', kind: 'discovery' },
+    )
     await service.run('abuja-search', 'apify/facebook-search-scraper', {}, 24, {
       state: 'Abuja',
-      stateCount: 4,
       kind: 'discovery',
     })
-    expect(start).toHaveBeenCalledTimes(2)
+    expect(start).toHaveBeenCalledTimes(3)
     await service.run(
       'lagos-comments',
       'apify/facebook-comments-scraper',
       {},
       15,
-      { state: 'Lagos', stateCount: 4, kind: 'comments' },
+      { state: 'Lagos', kind: 'comments' },
     )
     expect(start).toHaveBeenLastCalledWith(
       expect.anything(),
-      expect.objectContaining({ maxTotalChargeUsd: 0.04 }),
+      expect.objectContaining({ maxTotalChargeUsd: 0.1 }),
     )
+  })
+  it('retains the global daily limit for location-tagged requests', async () => {
+    process.env.BUYER_FINDER_APIFY_DAILY_BUDGET_USD = '0.50'
+    ledger = [entry(45, 45, 'Abuja', 'discovery')]
+    await expect(
+      service.run('lagos-search', 'apify/facebook-search-scraper', {}, 24, {
+        state: 'Lagos',
+        kind: 'discovery',
+      }),
+    ).rejects.toThrow('daily budget')
+    expect(start).not.toHaveBeenCalled()
+  })
+  it('retains monthly and unsettled-run protection for location-tagged requests', async () => {
+    ledger = [entry(395)]
+    await expect(
+      service.run('lagos-search', 'apify/facebook-search-scraper', {}, 24, {
+        state: 'Lagos',
+        kind: 'discovery',
+      }),
+    ).rejects.toThrow('monthly reservation')
+    expect(start).not.toHaveBeenCalled()
+  })
+  it('reuses shared requests without spending again for another location', async () => {
+    requests.findUnique.mockResolvedValue({
+      id: 1,
+      remote_run_id: 'shared',
+      item_limit: 24,
+    })
+    ledger = [entry(400)]
+    await service.run(
+      'shared-post',
+      'apify/facebook-comments-scraper',
+      {},
+      24,
+      { state: 'Abuja', kind: 'comments' },
+    )
+    expect(requests.create).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
   })
 })
 

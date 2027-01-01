@@ -462,7 +462,7 @@ describe('public ingestion credit protection', () => {
       expect.any(String),
       expect.objectContaining({ searchType: 'posts', resultsLimit: 15 }),
       15,
-      { state: 'Lagos', stateCount: 1, kind: 'discovery' },
+      { state: 'Lagos', kind: 'discovery' },
     )
   })
 })

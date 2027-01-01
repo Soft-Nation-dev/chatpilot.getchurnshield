@@ -7,9 +7,9 @@ import { publicGroupId } from '../buyer-finder-policy'
 import { budgetUsed, settledChargeCents } from '../buyer-finder-planner'
 
 export class BuyerFinderBudgetDeferredError extends Error {}
-export type PublicRunBudget = {
+// Reporting context only. Locations do not receive separate spending quotas.
+export type PublicRunContext = {
   state: string
-  stateCount: number
   kind: 'discovery' | 'comments'
 }
 
@@ -62,7 +62,7 @@ export class BuyerFinderApifyService {
     actorId: string,
     input: Record<string, unknown>,
     itemLimit: number,
-    budget?: PublicRunBudget,
+    context?: PublicRunContext,
   ): Promise<T[]> {
     if (!buyerFinderPublicDiscoveryEnabled())
       throw new Error('Public discovery is disabled')
@@ -152,10 +152,7 @@ export class BuyerFinderApifyService {
         where: { request_key: requestKey },
       })
       if (existing) return { row: existing, fresh: false }
-      if (
-        providerUsed * 100 + (budget ? 1 : perRun) >
-        Math.min(monthly, providerCap * 100)
-      )
+      if (providerUsed * 100 + perRun > Math.min(monthly, providerCap * 100))
         throw new BuyerFinderBudgetDeferredError(
           'Apify monthly credit allowance reached',
         )
@@ -191,38 +188,12 @@ export class BuyerFinderApifyService {
       )
       const today = ledger.filter(r => r.budget_day.getTime() === day.getTime())
       const dayUsed = today.reduce((sum, r) => sum + budgetUsed(r), 0)
-      let reserve = perRun
-      if (budget) {
-        if (
-          !budget.state ||
-          !Number.isInteger(budget.stateCount) ||
-          budget.stateCount < 1
-        )
-          throw new Error('Invalid location budget')
-        const share = Math.floor(daily / budget.stateCount)
-        const stateRows = today.filter(r => r.budget_state === budget.state)
-        const stateUsed = stateRows.reduce((sum, r) => sum + budgetUsed(r), 0)
-        const discoveryUsed = stateRows
-          .filter(r => r.request_kind === 'discovery')
-          .reduce((sum, r) => sum + budgetUsed(r), 0)
-        // Protect most of each location's allowance for comments, not more pages.
-        const kindRemaining =
-          budget.kind === 'discovery'
-            ? Math.floor(share * 0.35) - discoveryUsed
-            : Math.max(1, Math.ceil(share * 0.325))
-        reserve = Math.min(
-          perRun,
-          share - stateUsed,
-          kindRemaining,
-          daily - dayUsed,
-          monthly - cycleUsed,
-          providerRemaining,
-        )
-        if (reserve < 1)
-          throw new BuyerFinderBudgetDeferredError(
-            'Location budget reached; saved work retained',
-          )
-      }
+      // Shared city scans keep their full per-request allowance, regardless of
+      // how many locations or customers are enabled. Account-wide safeguards
+      // still bound total spend. Customer quotas are intentionally off in pilot.
+      const reserve = perRun
+      if (context && !context.state)
+        throw new Error('Invalid location reporting context')
       if (cycleUsed + reserve > monthly)
         throw new BuyerFinderBudgetDeferredError(
           'Apify monthly reservation allowance reached',
@@ -241,8 +212,8 @@ export class BuyerFinderApifyService {
           actor_id: actorId,
           status: 'starting',
           reserved_usd_cents: reserve,
-          budget_state: budget?.state || null,
-          request_kind: budget?.kind || null,
+          budget_state: context?.state || null,
+          request_kind: context?.kind || null,
           item_limit: itemLimit,
           budget_day: day,
         },

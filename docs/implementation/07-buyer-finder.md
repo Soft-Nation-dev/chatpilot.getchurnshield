@@ -1,5 +1,20 @@
 # Group 7 — Buyer Finder and legacy Leads
 
+## Pilot spending policy — 1 January 2027
+
+Removed location-based budget partitioning. Searches and comment collection now
+receive the configured per-request allowance regardless of the number of selected
+states. State/kind fields in the request ledger remain reporting metadata only.
+The account-wide daily/monthly caps, provider-credit checks, confirmed-cost
+reconciliation and durable request deduplication remain enforced. This does not
+enable scheduled public scraping or outreach, and no paid scrape is needed to test it.
+
+Customer quotas are intentionally unrestricted for this early pilot. Future usage
+restrictions must be customer-based, not location-based, with explicit allowance
+settings and attribution for the requesting company. Shared city/post results must
+remain reusable without charging every receiving company for the same Actor run.
+No new customer quota amount has been invented or enabled in this change.
+
 Partial, CI pending. Commits d8fcd6a and d8d5e38 enforce one recipient per candidate under the existing advisory transaction lock, including previous allocations to companies no longer eligible. Regression test added. Existing duplicate allocations are not modified. Shadow allocations count toward exclusivity pending owner review. Cold outreach remains disabled. Scan recovery, opt-out, provenance and cross-candidate deduplication remain open.
 
 Connected-source reads now verify the owning company and platform before using a stored social credential. Partial comment pages can be ingested, while a failed page leaves the post and account scan checkpoints eligible for retry. Interrupted queue dispatch, opt-out and provenance review remain open.

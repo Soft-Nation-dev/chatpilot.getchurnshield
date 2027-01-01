@@ -394,7 +394,6 @@ export class BuyerFinderIngestionService {
       const account = {
         ...persistedAccount,
         budgetState,
-        publicStateCount: states.length,
       }
       const location =
         account.source === 'public' ? coverage.get(budgetState) : undefined
@@ -421,7 +420,7 @@ export class BuyerFinderIngestionService {
               )
           )
             continue
-          await this.discoverFacebook(account.states[0], jobKey, states.length)
+          await this.discoverFacebook(account.states[0], jobKey)
           await this.prisma.buyer_finder_accounts.update({
             where: { id: account.id },
             data: { last_scanned_at: checkpoint },
@@ -764,11 +763,7 @@ export class BuyerFinderIngestionService {
     return saved
   }
 
-  private async discoverFacebook(
-    state: string,
-    jobKey: string,
-    stateCount = 1,
-  ) {
+  private async discoverFacebook(state: string, jobKey: string) {
     const categories = [citySearchTerm(state, jobKey)]
     const limit = this.limit('BUYER_FINDER_MAX_ACCOUNTS_PER_STATE', 15)
     const rows = await this.apify.run<JsonRow>(
@@ -781,7 +776,7 @@ export class BuyerFinderIngestionService {
         resultsLimit: limit,
       },
       limit,
-      { state, stateCount, kind: 'discovery' },
+      { state, kind: 'discovery' },
     )
     let saved = 0
     for (const row of rows) {
@@ -935,7 +930,7 @@ export class BuyerFinderIngestionService {
           resultsLimit: plan.limit,
         },
         plan.limit,
-        { state, stateCount: account.publicStateCount || 1, kind: 'discovery' },
+        { state, kind: 'discovery' },
       )
       for (const row of rows) {
         const rawUrl = this.string(row.url, row.postUrl)
@@ -1013,7 +1008,6 @@ export class BuyerFinderIngestionService {
         plan.limit,
         {
           state: account.budgetState || account.states[0],
-          stateCount: account.publicStateCount || 1,
           kind: 'discovery',
         },
       )
@@ -1035,7 +1029,6 @@ export class BuyerFinderIngestionService {
       plan.limit,
       {
         state: account.budgetState || account.states[0],
-        stateCount: account.publicStateCount || 1,
         kind: 'discovery',
       },
     )
@@ -1071,7 +1064,6 @@ export class BuyerFinderIngestionService {
           limit,
           {
             state: account.budgetState || account.states[0],
-            stateCount: account.publicStateCount || 1,
             kind: 'comments',
           },
         )
@@ -1095,7 +1087,6 @@ export class BuyerFinderIngestionService {
         limit,
         {
           state: account.budgetState || account.states[0],
-          stateCount: account.publicStateCount || 1,
           kind: 'comments',
         },
       )
