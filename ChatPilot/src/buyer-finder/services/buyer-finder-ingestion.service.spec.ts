@@ -1,5 +1,8 @@
 import { BuyerFinderIngestionService } from './buyer-finder-ingestion.service'
-import { BuyerFinderBudgetDeferredError } from './buyer-finder-apify.service'
+import {
+  BuyerFinderBudgetDeferredError,
+  BuyerFinderSourceUnavailableError,
+} from './buyer-finder-apify.service'
 
 describe('BuyerFinderIngestionService adaptive scanning', () => {
   const service = new BuyerFinderIngestionService(
@@ -229,6 +232,51 @@ describe('public ingestion credit protection', () => {
     expect(s.fetchPosts).not.toHaveBeenCalled()
     expect(s.fetchComments).not.toHaveBeenCalled()
   })
+  it.each([true, false])(
+    'continues to other posts after an unavailable comment source (known=%s)',
+    async known => {
+      const s = setup()
+      s.fetchPosts.mockResolvedValue({
+        rows: [
+          s.row,
+          {
+            ...s.row,
+            id: '124',
+            url: 'https://facebook.com/page/posts/124',
+            text: 'Apartment for sale Lagos',
+          },
+        ],
+        succeeded: true,
+      })
+      let id = 10
+      s.prisma.buyer_finder_posts.upsert.mockImplementation(
+        async ({ create }) => ({
+          ...create,
+          id: id++,
+          context_status: 'ready',
+        }),
+      )
+      s.fetchComments
+        .mockRejectedValueOnce(
+          known
+            ? new BuyerFinderSourceUnavailableError('unavailable')
+            : new Error('temporary failure'),
+        )
+        .mockResolvedValueOnce({
+          rows: [
+            { id: 'real-comment', text: 'How much?', profile: { id: 'buyer' } },
+          ],
+          succeeded: true,
+        })
+      const result = await s.service.scan(s.jobKey)
+      expect(s.fetchComments).toHaveBeenCalledTimes(2)
+      expect(s.prisma.buyer_finder_comments.upsert).toHaveBeenCalledTimes(1)
+      expect(result.commentIds).toEqual([9])
+      expect(result.failedAccounts).toBe(known ? 0 : 1)
+      expect(s.prisma.buyer_finder_posts.update).toHaveBeenCalledTimes(1)
+      expect(result.locations?.[0].errors).toBe(1)
+    },
+  )
   it('rejects old or undated public posts before comments or AI', async () => {
     const s = setup()
     s.fetchPosts.mockResolvedValue({
@@ -320,13 +368,11 @@ describe('public ingestion credit protection', () => {
   it('skips AI extraction for explicit public property context', async () => {
     const s = setup()
     Object.assign(s.prisma.buyer_finder_posts, {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue({
-          id: 2,
-          caption: '4-bedroom duplex in Lagos',
-          account: { source: 'public', states: ['Lagos'] },
-        }),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 2,
+        caption: '4-bedroom duplex in Lagos',
+        account: { source: 'public', states: ['Lagos'] },
+      }),
     })
     await (s.service as any).enrichPostContext(2)
     expect(s.ai.generate).not.toHaveBeenCalled()

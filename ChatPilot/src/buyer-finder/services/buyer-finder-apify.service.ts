@@ -7,6 +7,7 @@ import { publicGroupId } from '../buyer-finder-policy'
 import { budgetUsed, settledChargeCents } from '../buyer-finder-planner'
 
 export class BuyerFinderBudgetDeferredError extends Error {}
+export class BuyerFinderSourceUnavailableError extends Error {}
 // Reporting context only. Locations do not receive separate spending quotas.
 export type PublicRunContext = {
   state: string
@@ -66,8 +67,8 @@ export class BuyerFinderApifyService {
   ): Promise<T[]> {
     if (!buyerFinderPublicDiscoveryEnabled())
       throw new Error('Public discovery is disabled')
-    const daily = apifyBudgetCents('BUYER_FINDER_APIFY_DAILY_BUDGET_USD', 0.5)
-    const perRun = apifyBudgetCents('BUYER_FINDER_APIFY_RUN_BUDGET_USD', 0.1)
+    const daily = apifyBudgetCents('BUYER_FINDER_APIFY_DAILY_BUDGET_USD', 4)
+    const perRun = apifyBudgetCents('BUYER_FINDER_APIFY_RUN_BUDGET_USD', 0.25)
     const monthly = apifyBudgetCents('BUYER_FINDER_APIFY_MONTHLY_BUDGET_USD', 4)
     if (!daily || !perRun || !monthly || perRun > daily || daily > monthly)
       throw new Error(
@@ -237,7 +238,23 @@ export class BuyerFinderApifyService {
             status: 'running',
           },
         })
-      } catch {
+      } catch (error) {
+        // An explicit API rejection cannot have started paid work. Release its
+        // reservation; network/5xx/ambiguous failures must retain theirs.
+        const status = Number((error as { statusCode?: number })?.statusCode)
+        if ([400, 401, 403, 404, 422].includes(status)) {
+          await this.prisma.buyer_finder_apify_requests.updateMany({
+            where: { id: row.id, remote_run_id: null, status: 'starting' },
+            data: {
+              status: 'rejected',
+              charged_usd_cents: 0,
+              cost_settled_at: new Date(),
+            },
+          })
+          throw new Error(
+            `Apify request ${row.id} was rejected before starting; no scrape charge reserved`,
+          )
+        }
         // Never include provider errors: they may contain tokens or scraped data.
         throw new Error(
           `Apify request ${row.id} start is uncertain; reconcile in the Apify console before retrying`,
@@ -268,13 +285,15 @@ export class BuyerFinderApifyService {
         `Apify request ${row.id} is ${run.status}; no results accepted`,
       )
     const items: T[] = []
+    let offset = 0
+    let unavailable = false
     // Paginate explicitly and bound retained data independently of Actor limits.
-    while (items.length < row.item_limit) {
+    while (offset < row.item_limit) {
       const page = await client
         .dataset(run.defaultDatasetId)
         .listItems({
-          offset: items.length,
-          limit: Math.min(100, row.item_limit - items.length),
+          offset,
+          limit: Math.min(100, row.item_limit - offset),
         })
         .catch(() => {
           throw new Error(
@@ -282,14 +301,23 @@ export class BuyerFinderApifyService {
           )
         })
       for (const item of page.items) {
+        if (item.error === 'no_items') {
+          unavailable = true
+          continue
+        }
         if (item.error || item.errorDescription)
           throw new Error(
             `Apify request ${row.id} returned a source error; scan checkpoint was not advanced`,
           )
         items.push(item as T)
       }
-      if (!page.items.length || items.length >= page.total) break
+      offset += page.items.length
+      if (!page.items.length || offset >= page.total) break
     }
+    if (unavailable && !items.length)
+      throw new BuyerFinderSourceUnavailableError(
+        'This public source has no accessible items',
+      )
     return items.slice(0, row.item_limit)
   }
 

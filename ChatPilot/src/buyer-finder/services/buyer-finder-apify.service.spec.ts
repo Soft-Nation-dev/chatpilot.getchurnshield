@@ -1,5 +1,6 @@
 import {
   BuyerFinderApifyService,
+  BuyerFinderSourceUnavailableError,
   publicSourceUrl,
 } from './buyer-finder-apify.service'
 
@@ -176,6 +177,52 @@ describe('Buyer Finder paid public runs', () => {
     await expect(run()).rejects.toThrow('reconciliation')
     expect(start).toHaveBeenCalledTimes(1)
   })
+  it.each([400, 401, 403, 404, 422])(
+    'releases a reservation after an explicit %s start rejection',
+    async statusCode => {
+      start.mockRejectedValueOnce(
+        Object.assign(new Error('do not expose provider details'), {
+          statusCode,
+        }),
+      )
+      await expect(run()).rejects.toThrow('rejected before starting')
+      expect(requests.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'rejected',
+            charged_usd_cents: 0,
+          }),
+        }),
+      )
+    },
+  )
+  it.each([429, 500, 503, undefined])(
+    'retains reservations for uncertain %s failures',
+    async statusCode => {
+      start.mockRejectedValueOnce(
+        Object.assign(new Error('uncertain'), { statusCode }),
+      )
+      await expect(run()).rejects.toThrow('start is uncertain')
+      expect(requests.updateMany).not.toHaveBeenCalled()
+    },
+  )
+  it('distinguishes inaccessible data from retryable source errors', async () => {
+    listItems.mockResolvedValue({ items: [{ error: 'no_items' }], total: 1 })
+    await expect(run()).rejects.toBeInstanceOf(
+      BuyerFinderSourceUnavailableError,
+    )
+  })
+  it('retains accessible comments when another dataset row is unavailable', async () => {
+    listItems.mockResolvedValue({
+      items: [
+        { error: 'no_items' },
+        { id: 'buyer-comment', text: 'How much?' },
+      ],
+      total: 2,
+    })
+    expect(await run()).toEqual([{ id: 'buyer-comment', text: 'How much?' }])
+    expect(listItems).toHaveBeenCalledTimes(1)
+  })
   it.each(['RUNNING', 'FAILED', 'ABORTED', 'TIMED-OUT'])(
     'rejects %s instead of accepting it as an empty success',
     async status => {
@@ -246,6 +293,19 @@ describe('Buyer Finder paid public runs', () => {
     process.env.BUYER_FINDER_APIFY_DAILY_BUDGET_USD = '0.20'
     ledger = [entry(10, 1), entry(10, 1)]
     await run()
+    expect(start).toHaveBeenCalledTimes(1)
+  })
+  it('allows a pilot scan beyond the former fifty-cent cutoff while keeping the cycle ceiling', async () => {
+    delete process.env.BUYER_FINDER_APIFY_DAILY_BUDGET_USD
+    delete process.env.BUYER_FINDER_APIFY_RUN_BUDGET_USD
+    ledger = [entry(80, 80)]
+    await run()
+    expect(start).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ maxTotalChargeUsd: 0.25 }),
+    )
+    ledger = [entry(390, 390)]
+    await expect(run()).rejects.toThrow('monthly reservation')
     expect(start).toHaveBeenCalledTimes(1)
   })
   it('gives searches and comments the full request allowance without location quotas', async () => {

@@ -269,7 +269,8 @@ export class BuyerFinderService {
       : []
     return {
       stage:
-        stage === 'completed' && locations.some(row => row.budget_deferred)
+        stage === 'completed' &&
+        locations.some(row => row.budget_deferred || row.errors > 0)
           ? 'limited'
           : stage,
       active: !['completed', 'failed', 'paused', 'unavailable'].includes(stage),

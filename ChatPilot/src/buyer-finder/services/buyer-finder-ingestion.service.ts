@@ -23,6 +23,7 @@ import {
 import {
   BuyerFinderApifyService,
   BuyerFinderBudgetDeferredError,
+  BuyerFinderSourceUnavailableError,
   publicSourceUrl,
 } from './buyer-finder-apify.service'
 import {
@@ -583,15 +584,26 @@ export class BuyerFinderIngestionService {
               )
             : [...commentTargets.values()]
         for (const { post, rawExternalId } of targets) {
-          const comments = await this.fetchComments(
-            account,
-            {
-              url: post.post_url,
-              externalId: rawExternalId,
-              storedId: post.external_id,
-            },
-            jobKey,
-          )
+          let comments: { rows: JsonRow[]; succeeded: boolean }
+          try {
+            comments = await this.fetchComments(
+              account,
+              {
+                url: post.post_url,
+                externalId: rawExternalId,
+                storedId: post.external_id,
+              },
+              jobKey,
+            )
+          } catch (error) {
+            if (error instanceof BuyerFinderBudgetDeferredError) throw error
+            if (location) location.errors += 1
+            // An inaccessible post is not a reason to replay the whole scan.
+            // Keep its comment checkpoint untouched and inspect other posts.
+            if (!(error instanceof BuyerFinderSourceUnavailableError))
+              commentsComplete = false
+            continue
+          }
           for (const raw of comments.rows) {
             const value = this.normalizeComment(
               raw,
@@ -689,6 +701,7 @@ export class BuyerFinderIngestionService {
           continue
         }
         if (location) location.errors += 1
+        if (error instanceof BuyerFinderSourceUnavailableError) continue
         failedAccounts += 1
         this.logger.warn(
           `Buyer Finder account ${account.id} scan incomplete; checkpoint retained for retry`,

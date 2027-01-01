@@ -262,10 +262,10 @@ export function BuyerFinderDiscoveryPanel() {
     discovering: 'Finding relevant social sources',
     scanning: 'Reading posts and buyer enquiries',
     qualifying: 'Checking buying intent and matching opportunities',
-    retrying: 'Waiting for an automatic retry',
+    retrying: 'Still scanning — retrying a source',
     completed: 'Scan completed',
-    limited: 'Scan finished — some sources deferred by budget',
-    failed: 'Scan incomplete — needs attention',
+    limited: 'Scan finished with some sources skipped',
+    failed: 'Scan couldn’t finish. Your saved results are safe.',
     paused: 'Scan paused by the administrator',
     unavailable: 'Previous scan tracking expired or was cleared',
   }
@@ -377,30 +377,33 @@ export function BuyerFinderDiscoveryPanel() {
         {scan && (
           <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4" role="status" aria-live="polite" aria-atomic="true">
             <p className="text-sm font-semibold text-slate-900">{stageLabels[scan.stage]}</p>
-            <p className="text-xs text-slate-500">Requested {formatTime(scan.requested_at)}{scan.attempt > 0 ? ` · Attempt ${scan.attempt}/${scan.max_attempts}` : ''}{scan.finished_at ? ` · Finished ${formatTime(scan.finished_at)}` : ''}</p>
             <ol className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4" aria-label="Scan stages">
               {(['queued', 'discovering', 'scanning', 'qualifying'] as const).map((stage, index) => (
                 <li key={stage} className={`rounded-lg border p-2 ${scan.stage === stage ? 'border-emerald-300 bg-emerald-50 font-semibold text-emerald-800' : 'border-slate-200 text-slate-500'}`}>{index + 1}. {['Queue', 'Find sources', 'Read enquiries', 'Match buyers'][index]}</li>
               ))}
             </ol>
-            <p className="text-sm text-slate-700">{scan.new_opportunities} new opportunit{scan.new_opportunities === 1 ? 'y' : 'ies'} added to your company during this scan window.</p>
+            <p className="text-sm text-slate-700">{scan.new_opportunities} new opportunit{scan.new_opportunities === 1 ? 'y' : 'ies'} saved.</p>
             {!!scan.locations?.length && (
               <ul className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Public search coverage">
                 {scan.locations.map(location => (
                   <li key={location.state} className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600">
                     <span className="font-medium text-slate-800">{location.state === 'Rivers' ? 'Port Harcourt / Rivers' : location.state}</span>
                     {' · '}{location.posts} posts · {location.comments} comments checked
-                    {location.cached && <span> · Saved scan reused</span>}
-                    {location.budget_deferred && <span className="block text-amber-700">Budget reached · Remaining sources deferred</span>}
-                    {location.errors > 0 && <span className="block text-amber-700">Some sources need attention</span>}
                   </li>
                 ))}
               </ul>
             )}
-            {scan.active && <p className="text-xs text-slate-500">Progress and results update automatically. Shared scans avoid duplicate credit use; timing depends on source availability.</p>}
-            {scan.stage === 'completed' && !scan.new_opportunities && <p className="text-xs text-slate-600">No new matches were allocated to your company. Enquiries may already be saved or may not meet your targeting and intent criteria. This does not mean there are no buyers.</p>}
-            {scan.stage === 'failed' && <p className="text-xs text-amber-700">Automatic retries have finished. Some work could not complete; any matches already found are kept below. Ask an administrator to check source access and the Apify allowance before trying again.</p>}
-            {scan.stage === 'retrying' && <p className="text-xs text-amber-700">A source or qualification step could not finish. Saved work is retained; please wait instead of submitting another scan.</p>}
+            {scan.stage === 'completed' && !scan.new_opportunities && <p className="text-xs text-slate-600">No new matching enquiries this time.</p>}
+            <details className="text-xs text-slate-500">
+              <summary className="cursor-pointer py-2 font-medium">View scan details</summary>
+              <p>Started {formatTime(scan.requested_at)}{scan.attempt > 0 ? ` · Attempt ${scan.attempt}/${scan.max_attempts}` : ''}{scan.finished_at ? ` · Finished ${formatTime(scan.finished_at)}` : ''}</p>
+              {scan.locations?.map(location => (
+                <p key={location.state} className="mt-1">
+                  {location.state}: {location.budget_deferred ? 'Account scan allowance reached; remaining sources deferred.' : location.errors > 0 ? 'Some sources could not be read.' : location.cached ? 'Saved scan reused.' : 'Processed.'}
+                </p>
+              ))}
+              {scan.stage === 'failed' && <p className="mt-1">Automatic retries have finished. An administrator can check source access and scan configuration.</p>}
+            </details>
             {statusError && <p className="text-xs text-amber-700">{statusError}</p>}
           </div>
         )}

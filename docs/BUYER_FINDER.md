@@ -74,9 +74,12 @@ no credits. A real source-quality check is intentionally left to the operator.
 Apify advertises $5 usage per monthly cycle on Free, without pay-as-you-go:
 https://apify.com/pricing. This is shared account usage, not $5 per customer.
 
-Conservative defaults reserve $0.10 per Actor request, at most $0.50 per UTC
-day and $4 per actual Apify billing cycle, leaving room for storage/read costs.
-Reservations are deliberately not refunded after failures or cheaper runs.
+Pilot defaults reserve at most $0.25 per Actor request and $4 per actual Apify
+billing cycle. The daily ceiling is also $4, so there is no smaller daily or
+per-location bottleneck. This is a shared account allowance, not a customer quota.
+Stable provider charges replace reservations after reconciliation; explicit
+HTTP 400/401/403/404/422 start rejections release reservations. Ambiguous starts
+retain reservations until an operator verifies whether a run exists.
 The runner also checks current account-wide usage, including other apps.
 These are application request allowances, not a guarantee of exact provider
 charges: Actor pricing models, storage and dataset reads differ. The verified
@@ -101,9 +104,9 @@ Deployment/setup:
    workflow. Verify the dashboard shows the manual public pilot, then the owner
    can click **Scan now**. Manual scan requests coalesce within five minutes.
 
-With such a small allowance, an entire state/account set may take more than one
-day. Reaching a limit is not proof there are no buyers. Increase allowances only
-after reviewing run quality and actual usage. Discovery refreshes weekly.
+Reaching the shared cycle ceiling is not proof there are no buyers. The Free
+account check remains enforced; no paid plan, scheduled scraping or outreach is
+enabled by these larger request allowances. Discovery refreshes weekly.
 
 Billing later needs no rewrite: approve a paid Apify plan, set
 `BUYER_FINDER_APIFY_ALLOW_PAID=true`, and set explicit monthly/daily/per-run
@@ -115,8 +118,12 @@ implicitly when changing billing.
 `buyer_finder_apify_requests` stores request identity, Actor, remote run/dataset
 IDs, status, item cap and budget reservation; no token is stored there.
 BullMQ retries reuse a saved run and dataset. Failed, aborted, still-running,
-timed-out runs and dataset error rows are not accepted as successful empty
-scans. Read results in bounded pages. Failed account scans retain checkpoints;
+timed-out runs and unexpected dataset errors are not accepted as successful empty
+scans. Known `no_items` rows are treated as inaccessible sources, not buyers or
+successful empty comment reads: continue to other posts and retain their results.
+The inaccessible post checkpoint stays unset, and its saved dataset prevents a
+duplicate paid retry. Partial coverage is visible in collapsed scan details.
+Read results in bounded pages. Failed account scans retain checkpoints;
 already saved comments still enter qualification.
 
 An ambiguous start (provider accepted it but response/database write failed)
